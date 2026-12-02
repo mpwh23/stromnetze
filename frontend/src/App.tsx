@@ -11,6 +11,7 @@ import { snapPointToVisibleRooms143, snapRectangleHandle143, snapMovedVerticesTo
 import { snapRectEdge146, snapTranslatedEdge146 } from './building/edgeSnap146'
 import { readStairDirections147, sameStairFootprint147, stairDirectionKey147, type StairDirection147 } from './building/stairOverlay147'
 import { readStairPairs148, saveStairPairs148, linkStairs148, inferLegacyStairPairs148, linkedStairPortals148, type StairPairs148 } from './building/stairLinks148'
+import { readStairTreads181, stairTreadsKey181, treadVisible181, visibleWalkline181, type StairTreads181 } from './building/stairTreads181' // STROM181_STAIR_TREADS
 import { baseStairName171, readStairFlights171, saveStairFlights171, stairFlightPartner171, stairLayoutOwner171, type StairFlights171 } from './building/stairFlights171'
 import { readRoofSlopes148, saveRoofSlopes148, nearestRoomEdge148, inwardRoofAngle148, angleVector148, ROOF_EVENT148, type RoofSlope148 } from './building/roofSlopes148'
 import RoofEditor148 from './components/RoofEditor148'
@@ -3779,6 +3780,7 @@ function toggleRecessOffsetDirection() {
                     onStartTitleDrag={startTitleDrag}
                     ghost={renderState.ghost}
                     floorHeightM={floor.heightM}
+                    stairViewUpper181={stairDirections147[room.id] === 'down'}
                   />
                   {tool === 'select' && showTechnicalDimensions && !isOuterWallRoom(room) && room.id !== selectedRoomId && <TechnicalDimensions vertices={vertices} zoom={zoom} offset={normalizeDimensionOffset(dimensionOffsets[room.id])} onStartDrag={isActiveLayerRoom ? (event, line) => startDimensionDrag(event, room.id, line) : undefined} />}
                   {tool === 'select' && showTechnicalDimensions && isOuterWallRoom(room) && <OuterWallDimensions vertices={vertices} />}
@@ -3798,6 +3800,11 @@ function toggleRecessOffsetDirection() {
                 </text>
               </g>
             ))}
+            {/* STROM181_STAIR_TREADS: exakte Stufen des Treppendurchgangs (wie im Grundriss sichtbar) */}
+            {stairPortals148.map(({ room }) => {
+              const treads181 = readStairTreads181(stairLayoutOwner171(room.id), window.localStorage)
+              return treads181 ? <StairTreadsOverlay181 key={`stair-treads181-${room.id}`} data={treads181} viewerUpper={stairDirections147[room.id] !== 'down'} showHidden={false} /> : null
+            })}
             {/* STROM172_OUTER_WALL_ADOPT: Umriss der angebotenen Aussenwand(en) */}
             {outerOffer172 && outerWallSources172.flatMap((source) => source.walls.map((wall) => (
               <g key={`outer-offer172-${wall.id}`} className={`strom-outer-offer-outline172 ${outerHover172 === source.layer.id ? 'hover' : ''}`} data-outer-outline172={source.layer.id} aria-hidden="true">
@@ -5045,6 +5052,7 @@ function StairLayoutPanel({ room, rect, dragging, onBeginWindowMove, onBeginWind
         <div><span className="eyebrow">Treppe einzeichnen</span><strong>{cleanRoomName(room)}</strong></div>
         <button type="button" className="stair-editor-ok" onMouseDown={(event) => event.stopPropagation()} onClick={onConfirm}>OK</button>
       </header>
+      <StairTreadsNotice181 roomId={room.id} />
       <div className="canvas-toolbox stair-editor-toolbar" aria-label="Treppenwerkzeuge" onMouseDown={(event) => event.stopPropagation()}>
         <button type="button" className={tool === 'move' ? 'active' : ''} title="Verschieben" data-tooltip="Verschieben" aria-label="Verschieben" data-stair-tool="move" onClick={() => setTool('move')}><StromIcon name="move" title="Verschieben" /></button>
         <button type="button" title="Drehen 90 Grad" data-tooltip="Drehen 90 Grad" aria-label="Drehen 90 Grad" data-stair-tool="rotate" onClick={rotateSelected} disabled={!selectedElement}><StromIcon name="rotate-90" title="90 Grad drehen" /></button>
@@ -5749,6 +5757,7 @@ function RoomShape({
   onStartTitleDrag,
   ghost = false,
   floorHeightM = 2.7,
+  stairViewUpper181 = false,
 }: {
   room: Room
   vertices: PointM[]
@@ -5767,6 +5776,7 @@ function RoomShape({
   onStartTitleDrag?: (event: ReactMouseEvent<SVGGElement>, room: Room) => void
   ghost?: boolean
   floorHeightM?: number
+  stairViewUpper181?: boolean
 }) {
   const verticesText = pointsToSvg(vertices)
   const center = centroid(vertices)
@@ -5776,6 +5786,7 @@ function RoomShape({
   const outerWall = isOuterWallRoom(room)
   const stairRoom = isStairRoom(room)
   const stairLayoutElements = stairRoom ? readStairLayoutElements(room.id) : []
+  const stairTreads181 = stairRoom ? readStairTreads181(stairLayoutOwner171(room.id), window.localStorage) : null
 
   return (
     <g className={`room-group ${selected ? 'selected' : ''} ${outerWall ? 'outer-wall-room' : ''} ${stairRoom ? 'stair-room-group' : ''} ${ghost ? 'ghost-room-group' : ''}`} onMouseDown={(event) => { if (interactive) onStartDrag(event, room) }} onClick={(event) => { if (!interactive) return; event.stopPropagation(); onSelect(room.id) }}>
@@ -5833,7 +5844,8 @@ function RoomShape({
           <path d="M0 18 H17" />
         </g>
       )}
-      {stairRoom && bounds && stairLayoutElements.length > 0 && <StairBlueprintHeightOverlay135 room={room} elements={stairLayoutElements} roomHeightM={floorHeightM} />}
+      {stairRoom && bounds && stairTreads181 && <StairTreadsOverlay181 data={stairTreads181} viewerUpper={stairViewUpper181} />}
+      {stairRoom && bounds && !stairTreads181 && stairLayoutElements.length > 0 && <StairBlueprintHeightOverlay135 room={room} elements={stairLayoutElements} roomHeightM={floorHeightM} />}
       {!outerWall && (
         <g className="room-title" transform={`translate(${titleOffset.x}, ${titleOffset.y})`} onMouseDown={(event) => { event.stopPropagation(); onStartTitleDrag?.(event, room) }}>
           <text x={mToX(center.x)} y={mToY(center.y)} dy="-0.24em" textAnchor="middle" className="room-label">{room.name}</text>
@@ -5879,6 +5891,52 @@ type StairBlueprintPolygon135 = {
   zM: number
   opacity: number
   points: Vec3[]
+}
+
+// STROM181_STAIR_TREADS: exakte Trittflaechen; sichtbar bis 1 m ueber/unter dem eigenen Fussboden
+// (wie im Grundriss), der Rest im eigenen Treppenraum gestrichelt angedeutet (im Durchgang ausgeblendet). Lauflinie mit Antritt und Pfeil in Laufrichtung.
+function StairTreadsOverlay181({ data, viewerUpper, showHidden = true }: { data: StairTreads181; viewerUpper: boolean; showHidden?: boolean }) {
+  const pts = (points: PointM[]) => points.map((p) => `${mToX(p.x)},${mToY(p.y)}`).join(' ')
+  const walk = visibleWalkline181(data, viewerUpper)
+  let arrow = ''
+  if (walk.length >= 2) {
+    const a = walk[walk.length - 2], b = walk[walk.length - 1]
+    const dx = mToX(b.x) - mToX(a.x), dy = mToY(b.y) - mToY(a.y), len = Math.hypot(dx, dy) || 1
+    const ux = dx / len, uy = dy / len, size = 9, bx = mToX(b.x), by = mToY(b.y)
+    arrow = `M ${bx - ux * size - uy * size * 0.5} ${by - uy * size + ux * size * 0.5} L ${bx} ${by} L ${bx - ux * size + uy * size * 0.5} ${by - uy * size - ux * size * 0.5}`
+  }
+  const start = !viewerUpper && data.walkline.length ? data.walkline[0] : null
+  return (
+    <g className="stair-treads181" aria-label="Treppenstufen">
+      {data.treads.map((t) => {
+        const visible = treadVisible181(data, t.step, viewerUpper)
+        if (!visible && !showHidden) return null
+        return <polygon key={t.step} points={pts(t.points)} data-step181={t.step} className={`stair-tread181 ${visible ? 'visible' : 'hidden'}`} />
+      })}
+      {walk.length >= 2 && <polyline className="stair-walkline181" points={pts(walk)} />}
+      {arrow && <path className="stair-walkline181 arrow" d={arrow} />}
+      {start && <circle className="stair-walkline181 start" cx={mToX(start.x)} cy={mToY(start.y)} r={4} />}
+    </g>
+  )
+}
+
+// STROM181_STAIR_TREADS: im Treppeneditor sichtbar machen, dass exakte Stufen gelten.
+function StairTreadsNotice181({ roomId }: { roomId: string }) {
+  const owner = stairLayoutOwner171(roomId)
+  const [data, setData] = useState(() => readStairTreads181(owner, window.localStorage))
+  const [confirming, setConfirming] = useState(false)
+  if (!data) return null
+  return (
+    <div className="stair-treads-notice181" onMouseDown={(event) => event.stopPropagation()}>
+      <span>Exakte Stufen aus dem Grundriss: {data.treads.length} Trittstufen, {data.risers} Steigungen à {String(Math.round(data.riseM * 10000) / 10).replace('.', ',')} mm. Sie gelten statt der Elemente unten.</span>
+      <button type="button" className={confirming ? 'danger' : ''} onClick={() => {
+        if (!confirming) { setConfirming(true); return }
+        try { window.localStorage.removeItem(stairTreadsKey181(owner)) } catch { /* Speicher nicht verfuegbar */ }
+        window.dispatchEvent(new Event('strom:blueprint-levels-changed'))
+        setData(null)
+      }}>{confirming ? 'Wirklich entfernen?' : 'Exakte Stufen entfernen'}</button>
+    </div>
+  )
 }
 
 function StairBlueprintHeightOverlay135({ room, elements, roomHeightM }: { room: Room; elements: StairEditorElement[]; roomHeightM: number }) {
@@ -8471,6 +8529,17 @@ function projectWallModelStairPolygons(model: WallModel3D, basis: CameraBasis): 
   model.rooms
     .filter((modelRoom) => isStairRoom(modelRoom.room))
     .forEach((modelRoom) => {
+      // STROM181_STAIR_TREADS: exakte Trittflaechen statt Rechteck-Elemente
+      const treads181 = readStairTreads181(modelRoom.room.id, window.localStorage)
+      if (treads181) {
+        treads181.treads.forEach((tread) => {
+          const z = Math.min(model.heightM, tread.step * treads181.riseM)
+          const points = tread.points.map((point) => projectVec3ToSvg({ x: point.x, y: point.y, z }, basis))
+          const avgDepth = round3(points.reduce((sum, point) => sum + point.depth, 0) / Math.max(1, points.length))
+          projected.push({ roomId: modelRoom.room.id, key: `${modelRoom.room.id}-tread181-${tread.step}`, role: 'tread', points, avgDepth })
+        })
+        return
+      }
       const elements = readStairLayoutElements(modelRoom.room.id)
       stairOrderedElementsForWallDetail(modelRoom.room, elements).forEach((element) => {
         stairElementPolygons3D(modelRoom.room, element, model.heightM, elements).forEach((entry, index) => {

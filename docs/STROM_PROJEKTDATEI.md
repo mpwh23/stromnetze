@@ -109,6 +109,7 @@ enthält (`floor.id`, Raum-, Öffnungs- oder Wandobjekt-ID). Derzeit:
 | `strom.wall.rotation.<floor>`, `strom.wall.height.<floor>` | Wandansicht: Drehung, Wandhöhe |
 | `strom-stair-layout:<Raum>` | Stufen eines Treppenraums |
 | `strom-stair-edge-assignments:<Raum>` | Kantenzuordnung eines Treppenraums |
+| `strom-stair-treads181:<Raum>` | exakte Stufen (ab 181): `{ risers, riseM, treads: [{ step, points }], walkline: [{ x, y, s }] }`; Trittfläche `step` liegt auf `step × riseM`, `s` = Höhe der Lauflinie in Steigungen. Geht den Rechteck-Elementen vor |
 
 Die Liste kann mit neuen App-Ständen wachsen; der Import übernimmt jeden passenden Eintrag unverändert.
 

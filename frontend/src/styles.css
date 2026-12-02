@@ -5194,3 +5194,17 @@ svg.strom-icon, svg.strom-icon * { pointer-events: none !important; }
 /* STROM180_PROJECT_FILE: Objekt exportieren/importieren */
 .object-file-actions180 { margin-top: 0.45rem; }
 .object-file-status180 { margin: 0.45rem 0 0; font-size: 0.78rem; line-height: 1.35; overflow-wrap: anywhere; }
+
+/* STROM181_STAIR_TREADS: exakte Stufen im Blueprint */
+.stair-treads181 { pointer-events: none; }
+.stair-treads181 .stair-tread181.visible { fill: rgba(255, 255, 255, 0.72); stroke: #1e293b; stroke-width: 0.9px; stroke-dasharray: none; vector-effect: non-scaling-stroke; }
+.stair-treads181 .stair-tread181.hidden { fill: none; stroke: #94a3b8; stroke-width: 0.75px; stroke-dasharray: 4 3; opacity: 0.6; vector-effect: non-scaling-stroke; }
+.stair-treads181 .stair-walkline181 { fill: none; stroke: #0f172a; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.stair-treads181 .stair-walkline181.start { fill: #ffffff; }
+.stair-treads-notice181 { display: flex; gap: 0.6rem; align-items: center; justify-content: space-between; margin: 0.35rem 0.75rem; padding: 0.45rem 0.6rem;
+  border: 1px solid #f59e0b; border-radius: 8px; background: #fffbeb; color: #78350f; font-size: 0.8rem; }
+.stair-treads-notice181 { flex-wrap: wrap; }
+.stair-treads-notice181 span { flex: 1 1 16rem; }
+.stair-treads-notice181 button { flex: none; width: auto; min-width: 0; height: auto; margin: 0; padding: 0.3rem 0.65rem; border: 1px solid #d97706; border-radius: 6px;
+  background: #ffffff; color: #92400e; font: 600 0.78rem/1.2 system-ui, sans-serif; white-space: nowrap; box-shadow: none; }
+.stair-treads-notice181 button.danger { border-color: #dc2626; background: #fee2e2; color: #991b1b; }

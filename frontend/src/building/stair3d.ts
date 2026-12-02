@@ -1,5 +1,6 @@
 import type { PointM, Room } from '../types'
 import type { KeyValueReader } from './blueprintLevels'
+import { readStairTreads181, treadSurfaces181 } from './stairTreads181' // STROM181_STAIR_TREADS
 
 /** Real tread footprints in metres, shared by the 3D scene and future 2D preview. */
 export type Stair3DSurface = {
@@ -144,6 +145,9 @@ export function buildStair3DSurfaces(rooms: Room[], floorHeightM: number, storag
   const surfaces: Stair3DSurface[] = []
   const safeHeight = Math.max(0.1, floorHeightM)
   for (const room of rooms) {
+    // STROM181_STAIR_TREADS: exakte Trittflaechen gehen den Rechteck-Elementen vor.
+    const treads181 = readStairTreads181(room.id, storage)
+    if (treads181) { surfaces.push(...treadSurfaces181(room.id, treads181, safeHeight)); continue }
     const elements = loadStairElements(room.id, storage)
     if (!elements.length) continue
     const ordered = orderElements(room, elements, storage)

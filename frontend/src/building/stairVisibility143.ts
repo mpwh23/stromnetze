@@ -3,6 +3,7 @@ import type { Floor, Room } from '../types'
 import type { BlueprintLevelView, KeyValueReader } from './blueprintLevels'
 import { buildStair3DSurfaces, type Stair3DSurface } from './stair3d'
 import { stairRise149, cleanSlab149 } from './levelGeometry149'
+import { readStairTreads181 } from './stairTreads181' // STROM181_STAIR_TREADS
 
 export type PlacedStairSurface143 = Stair3DSurface & {
   /** Offset relative to the currently rendered level, applied by the 3D group. */
@@ -52,7 +53,7 @@ export function build3DStairsAcrossLevels143(floor: Floor, rooms: Room[], active
   let activeLayouts = 0
   for (const room of rooms) {
     const layout = readJson(storage, `strom-stair-layout:${room.id}`)
-    if (!Array.isArray(layout) || !layout.some((item) => item && typeof item === 'object' && ['stair', 'turn', 'landing'].includes((item as Record<string, unknown>).kind as string))) continue
+    if (!readStairTreads181(room.id, storage) && (!Array.isArray(layout) || !layout.some((item) => item && typeof item === 'object' && ['stair', 'turn', 'landing'].includes((item as Record<string, unknown>).kind as string)))) continue
     savedLayouts++
     if (activeRoomIds.has(room.id)) activeLayouts++
     const levelId = typeof assignments[room.id] === 'string' && groups.has(assignments[room.id] as string)
