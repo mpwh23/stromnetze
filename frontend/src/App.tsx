@@ -16,6 +16,7 @@ import { readRoofSlopes148, saveRoofSlopes148, nearestRoomEdge148, inwardRoofAng
 import RoofEditor148 from './components/RoofEditor148'
 import type { PointerEvent as RoofPointer149 } from 'react'
 import { cleanSlab149 } from './building/levelGeometry149'
+import { buildProjectFile180, downloadProjectFile180, importProject180, parseProjectFile180 } from './building/projectFile180' // STROM180_PROJECT_FILE
 import { snapRoofDrag149e } from './building/roofSnap149e' // STROM149E_ROOF_SNAP 
 import { lazy, Suspense, type ComponentProps } from 'react'
 // STROM165_LAZY_3D: Three.js und die 3D-Ansicht werden erst beim ersten Oeffnen geladen.
@@ -31,6 +32,7 @@ function Building3DWorkspace(props: ComponentProps<typeof Building3DWorkspaceLaz
 }
 import {
   createObject,
+  createOpening,
   createRoom,
   changeAdminPassword,
   createUser,
@@ -643,6 +645,32 @@ export function App() {
     await selectObject(nextObjects.find((item) => item.id === object.id) ?? object)
   }
 
+  // STROM180_PROJECT_FILE: Export des gewaehlten Objekts, Import immer als neues Objekt.
+  async function exportSelectedObject180() {
+    if (!selectedObject) return ''
+    await new Promise((resolve) => window.setTimeout(resolve, 400)) // laufende Speicherungen (260 ms) abwarten
+    const exportFloor = await getDefaultFloor(selectedObject.id)
+    const [exportRooms, exportOpenings, exportWallObjects] = await Promise.all([
+      getRooms(exportFloor.id), getOpenings(exportFloor.id), getWallObjects(exportFloor.id)])
+    const file = buildProjectFile180(selectedObject, exportFloor, exportRooms, exportOpenings, exportWallObjects, window.localStorage)
+    const name = downloadProjectFile180(file)
+    return `Exportiert: ${name} (${file.rooms.length} Raeume, ${file.wallObjects.length} Wandobjekte)`
+  }
+
+  async function importObjectFile180(source: File) {
+    if (!selectedUser) return ''
+    const file = parseProjectFile180(await source.text())
+    const ownNames = objects.filter((item) => item.userId === selectedUser.id).map((item) => item.name)
+    const result = await importProject180(file, selectedUser.id, ownNames,
+      { createObject, getDefaultFloor, createRoom, createOpening, createWallObject, deleteObject }, window.localStorage)
+    const nextObjects = await getObjects(selectedUser.id)
+    setObjects(nextObjects)
+    const imported = nextObjects.find((item) => item.id === result.objectId)
+    if (imported) await selectObject(imported)
+    return `Importiert als "${result.name}": ${result.rooms} Raeume, ${result.wallObjects} Wandobjekte, ${result.browserEntries} Ebenen-/Treppendaten`
+      + (result.skipped.length ? ` (${result.skipped.length} fremde Eintraege uebersprungen)` : '')
+  }
+
   async function deleteSelectedObject() {
     if (!selectedUser || !selectedObject) return
     try {
@@ -909,6 +937,8 @@ export function App() {
             onError={setError}
             onSelectObject={selectObject}
             onCreateObject={createObjectForSelectedUser}
+            onExportObject={exportSelectedObject180}
+            onImportObject={importObjectFile180}
             onDeleteObject={() => setDeleteObjectConfirmOpen(true)}
           />
         </>}
@@ -1407,6 +1437,8 @@ function ObjectPanel({
   onSelectObject,
   onCreateObject,
   onDeleteObject,
+  onExportObject,
+  onImportObject,
 }: {
   selectedUser: AppUser
   objects: UserObject[]
@@ -1415,8 +1447,18 @@ function ObjectPanel({
   onSelectObject: (object: UserObject) => Promise<void>
   onCreateObject: (name: string) => Promise<void>
   onDeleteObject: () => void
+  onExportObject: () => Promise<string>
+  onImportObject: (file: File) => Promise<string>
 }) {
   const [newObjectOpen, setNewObjectOpen] = useState(false)
+  const [fileStatus180, setFileStatus180] = useState('')
+  const [fileBusy180, setFileBusy180] = useState(false)
+  const importInput180 = useRef<HTMLInputElement | null>(null)
+  async function runFile180(action: () => Promise<string>) {
+    setFileBusy180(true)
+    setFileStatus180('')
+    try { await guarded(async () => { setFileStatus180(await action()) }) } finally { setFileBusy180(false) }
+  }
   const [newObjectName, setNewObjectName] = useState('')
   const [collapsed, setCollapsed] = useState(true)
 
@@ -1458,6 +1500,16 @@ function ObjectPanel({
             <button type="button" onClick={() => { setNewObjectOpen(true); setNewObjectName('') }}>Objekt anlegen</button>
             <button type="button" className="danger ghost-danger" disabled={!selectedObject} onClick={onDeleteObject}>Objekt loeschen</button>
           </div>
+          <div className="button-row vertical object-file-actions180">
+            <button type="button" className="object-export180" disabled={!selectedObject || fileBusy180} title="Gewaehltes Objekt mit Raeumen, Tueren, Fenstern, Ebenen, Treppen und Dach als Datei speichern" onClick={() => void runFile180(onExportObject)}>Objekt exportieren</button>
+            <button type="button" className="object-import180" disabled={fileBusy180} title="Projektdatei (.strom.json) als neues Objekt anlegen; vorhandene Objekte bleiben unveraendert" onClick={() => importInput180.current?.click()}>Objekt importieren</button>
+            <input ref={importInput180} type="file" accept=".json,.strom.json,application/json" hidden onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void runFile180(() => onImportObject(file))
+            }} />
+          </div>
+          {(fileBusy180 || fileStatus180) && <p className="muted object-file-status180" role="status">{fileBusy180 ? 'Bitte warten ...' : fileStatus180}</p>}
         </div>
       )}
       {newObjectOpen && (
