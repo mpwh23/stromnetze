@@ -60,13 +60,21 @@ import {
   createWallObject,
   updateWallObject as updateWallObjectApi,
 } from './api'
+import { hatModell, IFC_EREIGNIS, ifcAbmelden, ifcAnmelden, gemerkt as ifcGemerkt, merken as ifcMerken } from './features/ifc/api' // STROM182_IFC
+import type { IfcAnsicht } from './features/ifc/IfcBereich'
 import type { AdminSettingsUpdate, AdminUserUpdate, AppSettings, AppUser, Floor, Opening, Overview, PointM, Room, UserObject, ViewMode, WallObject as ApiWallObject } from './types'
+
+// STROM182_IFC: Ansichten aus dem IFC-Modell, erst beim ersten Oeffnen geladen
+const IfcBereich182 = lazy(() => import('./features/ifc/IfcBereich'))
+const IFC_ANSICHT182: Record<ViewMode, IfcAnsicht> = { floorplan: 'grundriss', wall: 'wand', board: 'verteiler', threeD: '3d', model: 'daten' }
+const IFC_MODUS182: Record<IfcAnsicht, ViewMode> = { grundriss: 'floorplan', wand: 'wall', verteiler: 'board', '3d': 'threeD', daten: 'model' }
 
 const viewModes: { id: ViewMode; label: string }[] = [
   { id: 'floorplan', label: 'Blueprint' },
   { id: 'wall', label: 'Wanddetail' },
   { id: 'board', label: 'Verteiler' },
   { id: 'threeD', label: '3D Haus' },
+  { id: 'model', label: 'IFC-Modell' },
 ]
 
 type Tool = 'select' | 'rectangle' | 'outerwall' | 'polygon' | 'recess' | 'distance' | 'stair' | 'door' | 'roof'
@@ -623,6 +631,7 @@ export function App() {
 
   async function beginUser(user: AppUser, password: string) {
     const authenticated = await loginUser(user.id, password)
+    if (password) void ifcAnmelden(authenticated.id, password).catch(() => undefined) // STROM182_IFC: Modelldienst gleich mit anmelden
     await activateUser(authenticated)
   }
 
@@ -734,6 +743,7 @@ export function App() {
   }
 
   function switchUser() {
+    void ifcAbmelden() // STROM182_IFC
     localStorage.removeItem(storageKeys.userId)
     localStorage.removeItem(storageKeys.objectId)
     setSelectedUser(null)
@@ -828,13 +838,34 @@ export function App() {
   const selectedRoom = rooms.find((room) => room.id === selectedRoomId) ?? null
   const deleteConfirmRoom = rooms.find((room) => room.id === deleteConfirmRoomId) ?? null
   const blueprintRoomCount = rooms.filter((room) => !isOuterWallRoom(room) && !isStairRoom(room)).length
-  const hasWallDetailAccess = Boolean(selectedObject && floor && blueprintRoomCount > 0)
+  // STROM182_IFC: Hat das Objekt ein IFC, kommen alle Ansichten daraus. Die bisherige Zeichnung bleibt erreichbar.
+  const [ifcDa182, setIfcDa182] = useState<{ id: string; da: boolean } | null>(null)
+  const [klassisch182, setKlassisch182] = useState(false)
+  const ifcAktiv182 = Boolean(selectedObject && ifcDa182?.id === selectedObject.id && ifcDa182.da && !klassisch182)
+  const ifcAnsicht182 = Boolean(selectedObject && (ifcAktiv182 || viewMode === 'model'))
+  useEffect(() => {
+    const id = selectedObject?.id
+    if (!id) return
+    setKlassisch182(ifcGemerkt(`klassisch-${id}`) === '1')
+    let da = true
+    const pruefen = () => { void hatModell(id).then((ok) => { if (da) { if (ok !== null) ifcMerken(`da-${id}`, ok ? '1' : '0'); setIfcDa182({ id, da: ok ?? ifcGemerkt(`da-${id}`) === '1' }) } }) }
+    pruefen()
+    window.addEventListener(IFC_EREIGNIS, pruefen)
+    return () => { da = false; window.removeEventListener(IFC_EREIGNIS, pruefen) }
+  }, [selectedObject?.id, viewMode === 'model'])
+  function setzeKlassisch182(an: boolean) {
+    if (!selectedObject) return
+    ifcMerken(`klassisch-${selectedObject.id}`, an ? '1' : '0')
+    setKlassisch182(an)
+    if (viewMode === 'model' || (an && viewMode === 'board')) setViewMode('floorplan')
+  }
+  const hasWallDetailAccess = Boolean(selectedObject && (ifcAktiv182 || (floor && blueprintRoomCount > 0)))
 
   useEffect(() => {
-    if (viewMode === 'wall' && selectedObject && floor && blueprintRoomCount === 0) {
+    if (viewMode === 'wall' && selectedObject && floor && blueprintRoomCount === 0 && !ifcAktiv182) {
       setViewMode('floorplan')
     }
-  }, [viewMode, selectedObject, floor, blueprintRoomCount])
+  }, [viewMode, selectedObject, floor, blueprintRoomCount, ifcAktiv182])
 
   function canUseViewMode(mode: ViewMode) {
     if (!selectedObject) return false
@@ -845,6 +876,7 @@ export function App() {
   function handleViewModeClick(mode: ViewMode) {
     if(exitPreview158)return // prevent overlapping mode changes during reverse flight/fade
     if (!canUseViewMode(mode)) return
+    if (ifcAktiv182 || mode === 'model' || viewMode === 'model') { setEnterPreview150(null); setViewMode(mode); return } // STROM182_IFC: ohne Kameraflug
     // STROM165_WALL_ZOOM_RESTORE: exakter Blueprint-Zoom nach der klassischen Wandansicht.
     if (viewMode === 'wall' && mode !== 'wall' && floor) restoreBlueprintZoomAfterWall165(floor.id)
     // STROM150_CAMERA_NAV: finish the bird's-eye flyover before unmounting 3D.
@@ -960,7 +992,7 @@ export function App() {
           ))}
         </nav>}
 
-        {sidebarMode === 'normal' && <section className="panel small">
+        {sidebarMode === 'normal' && !ifcAnsicht182 && <section className="panel small">
           <h2>Etage</h2>
           <p>{selectedObject ? (floor ? `${floor.name}, Hoehe ${formatM(floor.heightM)}` : 'Lade Etage...') : 'Bitte Objekt waehlen.'}</p>
         </section>}
@@ -989,7 +1021,24 @@ export function App() {
               Bitte waehle links in der Seitenleiste ein Objekt aus oder lege ein neues Objekt an. Danach werden Etage und Raeume fuer dieses Objekt geladen.
             </div>
           )}
-          {selectedObject && (viewMode === 'floorplan' || ((enterPreview150 !== null || exitPreview158 !== null) && (viewMode === 'wall' || viewMode === 'threeD'))) && floor && (
+          {/* STROM182_IFC */}
+          {selectedObject && !ifcAnsicht182 && ifcDa182?.id === selectedObject.id && ifcDa182.da && (
+            <div className="hint-box ifc-hinweis-klassisch182">Du siehst die bisherige Zeichnung. Sie wird nicht mit dem Hausmodell abgeglichen. <button type="button" onClick={() => setzeKlassisch182(false)}>Zum Hausmodell</button></div>
+          )}
+          {selectedObject && ifcAnsicht182 && (
+            <Suspense fallback={<div className="hint-box standalone">Hausmodell wird geladen…</div>}>
+              <IfcBereich182
+                objektId={selectedObject.id}
+                objektName={selectedObject.name}
+                nutzer={selectedUser}
+                ansicht={IFC_ANSICHT182[viewMode]}
+                onAnsicht={(ansicht) => { if (!ifcAktiv182) setzeKlassisch182(false); setViewMode(IFC_MODUS182[ansicht]) }}
+                onDa={() => { ifcMerken(`da-${selectedObject.id}`, '1'); if (!ifcDa182?.da) setIfcDa182({ id: selectedObject.id, da: true }) }}
+                klassisch={() => setzeKlassisch182(true)}
+              />
+            </Suspense>
+          )}
+          {selectedObject && !ifcAnsicht182 && (viewMode === 'floorplan' || ((enterPreview150 !== null || exitPreview158 !== null) && (viewMode === 'wall' || viewMode === 'threeD'))) && floor && (
             <FloorplanEditor
               key={floor.id}
               floor={floor}
@@ -1007,14 +1056,14 @@ export function App() {
               onUndo={undoLastAction}
             />
           )}
-          {selectedObject && viewMode === 'floorplan' && !floor && <div className="hint-box">Fuer dieses Objekt wird eine Etage vorbereitet...</div>}
-          {enterPreview150 === 'loading' && (viewMode === 'wall' || viewMode === 'threeD') && (
+          {selectedObject && !ifcAnsicht182 && viewMode === 'floorplan' && !floor && <div className="hint-box">Fuer dieses Objekt wird eine Etage vorbereitet...</div>}
+          {!ifcAnsicht182 && enterPreview150 === 'loading' && (viewMode === 'wall' || viewMode === 'threeD') && (
             <div className="strom150c-loader" role="status" aria-live="polite">
               <span className="strom150c-loader-ring" aria-hidden="true" />
               <span>{viewMode === 'wall' ? 'Wanddetail wird geladen…' : '3D-Haus wird geladen…'}</span>
             </div>
           )}
-          {selectedObject && viewMode === 'wall' && floor && hasWallDetailAccess && (
+          {selectedObject && !ifcAnsicht182 && viewMode === 'wall' && floor && hasWallDetailAccess && (
             legacyWallDetail ? (
               <div className="wall-detail-legacy-wrapper">
                 <button type="button" title="Zur echten 3D-Darstellung wechseln" onClick={() => { if (floor) restoreBlueprintZoomAfterWall165(floor.id); setLegacyWallDetail(false) }}>
@@ -1069,11 +1118,11 @@ export function App() {
               />
             )
           )}
-          {selectedObject && viewMode === 'wall' && floor && !hasWallDetailAccess && (
+          {selectedObject && !ifcAnsicht182 && viewMode === 'wall' && floor && !hasWallDetailAccess && (
             <div className="hint-box standalone">Wanddetail wird aktiv, sobald im Blueprint mindestens ein Raum angelegt ist.</div>
           )}
-          {selectedObject && viewMode === 'board' && <BoardMock />}
-          {selectedObject && viewMode === 'threeD' && floor && (
+          {selectedObject && !ifcAnsicht182 && viewMode === 'board' && <BoardMock />}
+          {selectedObject && !ifcAnsicht182 && viewMode === 'threeD' && floor && (
             <Building3DWorkspace
               floor={floor}
               rooms={rooms}
@@ -1094,7 +1143,7 @@ export function App() {
  onReloadRooms173={reload}
             />
           )}
-          {selectedObject && viewMode === 'threeD' && !floor && <div className="hint-box">Bitte zuerst im Blueprint eine Etage anlegen.</div>}
+          {selectedObject && !ifcAnsicht182 && viewMode === 'threeD' && !floor && <div className="hint-box">Bitte zuerst im Blueprint eine Etage anlegen.</div>}
         </section>
       </main>
       {deleteConfirmRoom && (
@@ -1359,7 +1408,7 @@ function AdminPanel({
             </label>
             <input value={effectiveSettings.debugUserName} placeholder="Nutzername" onChange={(event) => void guarded(() => onUpdateSettings({ debugUserName: event.target.value }))} />
             <select value={effectiveSettings.debugViewMode} onChange={(event) => void guarded(() => onUpdateSettings({ debugViewMode: event.target.value as ViewMode }))}>
-              {viewModes.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
+              {viewModes.filter((mode) => mode.id !== 'model').map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
             </select>
           </div>
         </section>
@@ -9143,7 +9192,7 @@ function lerpPoint(a: PointM, b: PointM, t: number): PointM {
 }
 
 function BoardMock() {
-  return <div className="placeholder3d"><p>Verteileransicht: folgt nach dem Blueprint.</p></div>
+  return <div className="placeholder3d"><p>Verteiler und Stromkreise gehören zum Hausmodell. Bitte unter „IFC-Modell“ eine IFC-Datei hochladen.</p></div>
 }
 
 function roomToPayload(room: Room) {
@@ -9160,6 +9209,7 @@ function viewModeIcon(mode: ViewMode) {
   if (mode === 'floorplan') return <StromIcon name="blueprint" title="Blueprint" />
   if (mode === 'wall') return <StromIcon name="wall-detail" title="Wanddetail" />
   if (mode === 'board') return <StromIcon name="lightning" title="Verteiler" />
+  if (mode === 'model') return <StromIcon name="layers-all" title="IFC-Modell" />
   return <StromIcon name="cube" title="3D-Haus" />
 }
 
