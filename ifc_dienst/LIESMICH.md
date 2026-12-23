@@ -22,7 +22,7 @@ Jede Änderung legt eine neue, vollständige Datei ab. Alte Versionen bleiben li
 ## Zugang
 
 Browser: `POST /anmelden {nutzer, passwort}` setzt ein Cookie (14 Tage, HttpOnly, SameSite=Strict). Schreibende Aufrufe brauchen den Kopf `X-Strom: 1`.
-Konten ohne Passwort werden abgewiesen, ebenso Objekte, die nicht zum Konto gehören. Nach sechs Fehlversuchen gilt eine Sperre von fünf Minuten.
+Konten ohne Passwort kommen nur aus dem Heimnetz herein (private Adressen, bei IPv6 dasselbe Netz wie der Pi). Objekte, die nicht zum Konto gehören, bleiben gesperrt. Nach sechs Fehlversuchen gilt eine Sperre von fünf Minuten.
 Programme: `IFC_TOKEN` in der Umgebung setzen und als `Authorization: Bearer` mitschicken. Ohne `IFC_TOKEN` ist dieser Weg zu.
 
 ## Adressen
@@ -30,3 +30,7 @@ Programme: `IFC_TOKEN` in der Umgebung setzen und als `Authorization: Bearer` mi
 `PUT /objekte/{id}` anlegen · `GET …/ansicht`, `…/ifc`, `…/verlauf`, `…/bauteile/{guid}`, `…/aenderungen?von&bis` · `POST …/befehle {basis, befehle, text, pruefen}` · `POST …/import?basis=N[&pruefen=1]` · `POST …/wiederherstellen {basis, version}` · `GET …/plan/grundriss?geschoss=EG`, `…/plan/schnitt?achse=x&pos=2.4&blick=W`, `…/plan/wand?code=WO-S`, `…/plan/raumbuch.csv`, `…/plan/einbauten.csv`, `…/plan/stromkreise.csv` · `GET|PUT …/ansichten`
 
 `basis` ist die Version, auf der die Änderung beruht. Hat inzwischen jemand anders gespeichert, kommt 409 und nichts wird überschrieben.
+
+## Pakete
+
+ifcopenshell bleibt auf 0.8.5: Die Pakete ab 0.9.0 brauchen auf ARM glibc 2.38, Debian 12 auf dem Pi hat 2.36. Vor einem Wechsel mit `readelf -V` prüfen.

@@ -6,7 +6,7 @@ import Eigenschaften from './Eigenschaften'
 import Erfassen from './Erfassen'
 import Verteiler from './Verteiler'
 import Daten from './Daten'
-import { anlegen, befehle, gemerkt, ich, IFC_EREIGNIS, ifcAnmelden, IfcFehler, KURZ, listeSpeichern, merken, sicht as ladeSicht, typen as ladeTypen, wiederherstellen, type Aenderungen, type Befehl, type Sicht, type Sitzung, type Stelle, type Typen } from './api'
+import { anlegen, befehle, gemerkt, ich, IFC_EREIGNIS, ifcAnmelden, IfcFehler, ifcOhnePasswort, KURZ, listeSpeichern, merken, sicht as ladeSicht, typen as ladeTypen, wiederherstellen, type Aenderungen, type Befehl, type Sicht, type Sitzung, type Stelle, type Typen } from './api'
 
 const Viewer3D = lazy(() => import('./Viewer3D'))
 export type IfcAnsicht = '3d' | 'grundriss' | 'wand' | 'verteiler' | 'daten'
@@ -15,7 +15,7 @@ type Zustand = 'laedt' | 'anmelden' | 'leer' | 'da' | 'weg'
 
 export default function IfcBereich(p: Props) {
   const [zustand, setZustand] = useState<Zustand>('laedt'); const [sitzung, setSitzung] = useState<Sitzung | null>(null); const [a, setA] = useState<Sicht | null>(null); const [t, setT] = useState<Typen | null>(null); const [auswahl, setAuswahl] = useState<string[]>([]); const [eigen, setEigen] = useState(true)
-  const [meldung, setMeldung] = useState<{ t: string; gut: boolean } | null>(null); const [arbeitet, setArbeitet] = useState(false); const [erfassen, setErfassen] = useState<{ s: Stelle | null } | null>(null); const [zeigGuid, setZeigGuid] = useState<{ guid: string[]; nr: number } | null>(null); const [vergleich, setVergleich] = useState<{ von: number; d: Aenderungen } | null>(null)
+  const [sperrtext, setSperrtext] = useState(''); const [meldung, setMeldung] = useState<{ t: string; gut: boolean } | null>(null); const [arbeitet, setArbeitet] = useState(false); const [erfassen, setErfassen] = useState<{ s: Stelle | null } | null>(null); const [zeigGuid, setZeigGuid] = useState<{ guid: string[]; nr: number } | null>(null); const [vergleich, setVergleich] = useState<{ von: number; d: Aenderungen } | null>(null)
   const [geschoss, setGeschossRoh] = useState(gemerkt('geschoss') ?? 'EG'); const [wand, setWand] = useState(''); const [zurueck, setZurueck] = useState<number[]>([]); const war3d = useRef(false); if (p.ansicht === '3d') war3d.current = true; const sperre = useRef(false); const aRef = useRef<Sicht | null>(null); aRef.current = a; const lauf = useRef(0)
   const fehler = useCallback((x: string) => setMeldung({ t: x, gut: false }), []); const gut = useCallback((x: string) => setMeldung({ t: x, gut: true }), [])
   useEffect(() => { if (!meldung?.gut) return; const x = window.setTimeout(() => setMeldung(null), 3500); return () => window.clearTimeout(x) }, [meldung])
@@ -24,8 +24,10 @@ export default function IfcBereich(p: Props) {
   const laden = useCallback(async () => {
     const nr = lauf.current += 1; const ok = () => nr === lauf.current
     try {
-      const s = await ich(); if (!ok()) return
-      if (s.id !== p.nutzer.id) { setZustand('anmelden'); return }
+      let s: Sitzung | null = null
+      try { s = await ich() } catch (e) { if (!(e instanceof IfcFehler && e.code === 401)) throw e }
+      if (!s || s.id !== p.nutzer.id) { const g = await ifcOhnePasswort(p.nutzer.id); if (!ok()) return; if (g) { setSperrtext(g === 'passwort' ? '' : g); setZustand('anmelden'); return } s = await ich() }
+      if (!ok()) return
       setSitzung(s); const [x, y] = await Promise.all([ladeSicht(p.objektId), ladeTypen()]); if (!ok()) return; aRef.current = x; setA(x); setT(y); setZustand('da'); da.current(); setAuswahl((l) => l.filter((g) => x.koerper.some((k) => k.guid === g)))
       setWand((w) => (x.raeume.some((r) => r.waende.some((q) => q.code === w)) ? w : [...(x.raeume[0]?.waende ?? [])].sort((q, r) => r.laenge - q.laenge)[0]?.code ?? ''))
       setGeschossRoh((g) => (x.geschosse.some((q) => q.name === g || ['KG', 'EG', 'OG', 'DG', 'SP'].includes(g)) ? g : x.geschosse[0]?.name ?? ''))
@@ -53,7 +55,7 @@ export default function IfcBereich(p: Props) {
   const zurWand = (c: string) => { if (!a?.einbauten.some((e) => auswahl.includes(e.guid) && e.eigenschaften.Ort === c)) setAuswahl([]); setWand(c); p.onAnsicht('wand') }
 
   if (zustand === 'laedt') return <div className="ifc"><div className="ifc-mitte"><span className="ifc-dreher" />Modell wird geladen …</div></div>
-  if (zustand === 'anmelden') return <Anmelden {...p} onFertig={laden} />
+  if (zustand === 'anmelden') return <Anmelden {...p} hinweis={sperrtext} onFertig={laden} />
   if (zustand === 'weg') return <div className="ifc"><div className="ifc-mitte"><p>{meldung?.t}</p><button type="button" onClick={() => { setZustand('laedt'); void laden() }}>Noch einmal versuchen</button>{p.klassisch && <button type="button" className="leise" onClick={p.klassisch}>Zur bisherigen Ansicht</button>}</div></div>
   if (zustand === 'leer' || !a || !t) return <Hochladen {...p} onFertig={laden} />
 
@@ -74,8 +76,8 @@ export default function IfcBereich(p: Props) {
   )
 }
 
-function Anmelden(p: Props & { onFertig: () => Promise<void> }) {
-  const [w, setW] = useState(''); const [f, setF] = useState(''); const [l, setL] = useState(false)
+function Anmelden(p: Props & { hinweis: string; onFertig: () => Promise<void> }) {
+  const [w, setW] = useState(''); const [f, setF] = useState(p.hinweis); const [l, setL] = useState(false)
   return <div className="ifc"><form className="ifc-mitte ifc-karte" onSubmit={(e) => { e.preventDefault(); setL(true); setF(''); ifcAnmelden(p.nutzer.id, w).then(p.onFertig, (x: Error) => setF(x.message)).finally(() => setL(false)) }}>
     <h3>Hausmodell öffnen</h3><p>Das Modell enthält den genauen Aufbau des Hauses. Deshalb fragt die App hier noch einmal nach dem Passwort von {p.nutzer.name}.</p>
     <input type="text" name="username" autoComplete="username" value={p.nutzer.name} readOnly hidden /><label className="ifc-feld">Passwort<input type="password" autoComplete="current-password" value={w} onChange={(e) => setW(e.target.value)} autoFocus /></label>{f && <p className="ifc-fehl" role="alert">{f}</p>}

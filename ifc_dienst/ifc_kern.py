@@ -54,7 +54,7 @@ def _einst():
     s = ifcopenshell.geom.settings(); s.set(s.USE_WORLD_COORDS, True); return s
 
 def _netz(e, s):
-    g = ifcopenshell.geom.create_shape(s, e).geometry
+    k = ifcopenshell.geom.create_shape(s, e); g = k.geometry      # k festhalten, g zeigt in seinen Speicher
     return np.array(g.verts).reshape(-1, 3), np.array(g.faces).reshape(-1, 3)
 
 def _k(v): return f'{v:.2f}'.replace('.', ',')
@@ -62,7 +62,7 @@ def _r(v, n=3): return round(float(v), n) + 0.0
 
 def _form(e, s):
     """Netz und Farbe eines Bauteils"""
-    g = ifcopenshell.geom.create_shape(s, e).geometry; f = [0.75, 0.75, 0.75, 0.0]
+    k = ifcopenshell.geom.create_shape(s, e); g = k.geometry; f = [0.75, 0.75, 0.75, 0.0]
     for m in g.materials:
         try: t = float(m.transparency)
         except (TypeError, ValueError): t = 0.0

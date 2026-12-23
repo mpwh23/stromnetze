@@ -3,11 +3,27 @@
 
 Passwoerter und Objektrechte bleiben in der Stromnetze-API: Der Dienst fragt sie dort nach und gibt selbst nur eine Sitzung aus.
 Sitzungen liegen nur als Pruefsumme auf der Platte."""
-import hashlib, json, os, re, secrets, threading, time, urllib.error, urllib.parse, urllib.request
+import hashlib, ipaddress, json, os, re, secrets, threading, time, urllib.error, urllib.parse, urllib.request
 from ifc_kern import Fehler
 
 DAUER = 14 * 86400
 KEKS = 'strom_ifc'
+
+def _adr(t):
+    try: a = ipaddress.ip_address(str(t).strip().split('%')[0])
+    except ValueError: return None
+    return getattr(a, 'ipv4_mapped', None) or a
+
+def im_heimnetz(von, server='', weiter=()):
+    """Kommt der Aufruf aus dem Heimnetz? Private Adressen, bei IPv6 auch dasselbe /64 wie der Server.
+    weiter = Adressen aus X-Forwarded-For und aehnlichen Koepfen; eine fremde darin genuegt fuer nein."""
+    s = _adr(server) if server else None
+    def nah(t):
+        a = _adr(t)
+        if a is None: return False
+        if a.is_loopback or a.is_link_local or (a.is_private and not a.is_unspecified): return True
+        return bool(s and a.version == s.version == 6 and int(a) >> 64 == int(s) >> 64)
+    return all(nah(t) for t in [von, *[w for w in weiter if str(w).strip()]])
 
 class StromApi:
     """Zugriff auf die vorhandene API (nur auf demselben Rechner)"""
@@ -44,22 +60,25 @@ class Anmeldung:
         j = s.uhr(); l = [t for t in s._fehl.get(k, []) if j - t < 300]; s._fehl[k] = l
         if len(s._fehl) > 5000: s._fehl = {a: b for a, b in s._fehl.items() if b and j - b[-1] < 300}
         return len(l)
-    def anmelden(s, nutzer, passwort, von='?'):
+    def anmelden(s, nutzer, passwort, von='?', intern=False):
+        """Konten ohne Passwort (so in der App angelegt) kommen nur aus dem Heimnetz herein."""
         nutzer = str(nutzer or '').strip(); passwort = str(passwort or '')
         if not re.fullmatch(r'[A-Za-z0-9-]{1,64}', nutzer): raise Fehler('Nutzer fehlt')
         with s._g:
             if s._bremse('n:' + nutzer) >= 6 or s._bremse('a:' + von) >= 20: raise Fehler('Zu viele Fehlversuche. Bitte fünf Minuten warten.', 429)
-        # Die API laesst Konten ohne Passwort mit jeder Eingabe herein. Fuer das Hausmodell reicht das nicht.
-        d = s.api.anmelden(nutzer, passwort) if passwort else None
+        d = s.api.anmelden(nutzer, passwort)
         if not d:
+            if not passwort: raise Fehler('Bitte das Passwort eingeben', 401)
             with s._g:
                 for k in ('n:' + nutzer, 'a:' + von): s._fehl.setdefault(k, []).append(s.uhr())
             raise Fehler('Passwort stimmt nicht', 401)
-        if s.api.anmelden(nutzer, secrets.token_urlsafe(24)): raise Fehler('Dieses Konto hat kein Passwort. Das Hausmodell ist nur mit Passwort erreichbar.', 403)
+        # Die API laesst Konten ohne Passwort mit jeder Eingabe herein: daran sind sie zu erkennen
+        offen = bool(s.api.anmelden(nutzer, secrets.token_urlsafe(24)))
+        if offen and not intern: raise Fehler('Dieses Konto hat kein Passwort. Das Hausmodell ist damit nur im Heimnetz erreichbar.', 403)
         t = secrets.token_urlsafe(32)
         with s._g:
             j = s.uhr(); s._s = {k: v for k, v in s._s.items() if v['bis'] > j}
-            s._s[s._h(t)] = dict(id=str(d['id']), name=str(d.get('name') or ''), bis=j + DAUER); s._fehl.pop('n:' + nutzer, None); s._sichern()
+            s._s[s._h(t)] = dict(id=str(d['id']), name=str(d.get('name') or ''), bis=j + DAUER, offen=offen); s._fehl.pop('n:' + nutzer, None); s._sichern()
         return t, dict(id=str(d['id']), name=str(d.get('name') or ''))
     def wer(s, t):
         v = s._s.get(s._h(t)) if t else None

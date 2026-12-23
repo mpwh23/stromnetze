@@ -1,6 +1,7 @@
 // STROM182_IFC: Verbindung zum IFC-Dienst. Das IFC ist die Datenquelle, der Dienst rechnet und speichert.
 export const IFC_BASIS = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/ifc-api`
 
+export const IFC_EREIGNIS = 'strom-ifc-sitzung'
 export type Punkt2 = [number, number]
 export type Punkt3 = [number, number, number]
 export type Werte = Record<string, string | number | boolean | null>
@@ -31,7 +32,8 @@ export class IfcFehler extends Error {
   constructor(text: string, code: number, daten: Record<string, unknown> = {}) { super(text); this.code = code; this.daten = daten }
 }
 
-async function ruf(pfad: string, init: RequestInit = {}): Promise<Response> {
+let gemeldet = 0
+async function ruf(pfad: string, init: RequestInit = {}, still = false): Promise<Response> {
   let r: Response
   try {
     r = await fetch(`${IFC_BASIS}${pfad}`, { credentials: 'same-origin', ...init, headers: { 'X-Strom': '1', ...(init.headers ?? {}) } })
@@ -39,6 +41,8 @@ async function ruf(pfad: string, init: RequestInit = {}): Promise<Response> {
   // Fehlt die Weiterleitung auf dem Server, kommt die Startseite zurueck: das ist kein Modell
   if (r.ok && (r.headers.get('Content-Type') ?? '').includes('text/html')) throw new IfcFehler('Der Modelldienst ist hier noch nicht eingerichtet.', 0)
   if (r.ok) return r
+  // Sitzung abgelaufen: neu anmelden lassen, hoechstens alle 5 s
+  if (r.status === 401 && !still && pfad !== '/ich' && pfad !== '/anmelden' && Date.now() - gemeldet > 5000) { gemeldet = Date.now(); window.setTimeout(() => window.dispatchEvent(new Event(IFC_EREIGNIS)), 0) }
   let d: Record<string, unknown> = {}
   try { d = await r.json() as Record<string, unknown> } catch { /* keine JSON-Antwort */ }
   throw new IfcFehler(typeof d.fehler === 'string' ? d.fehler : r.status === 413 ? 'Die Datei ist zu groß.' : `Der Modelldienst antwortet nicht richtig (${r.status}).`, r.status, d)
@@ -47,15 +51,16 @@ const js = async <T,>(pfad: string, init?: RequestInit) => (await ruf(pfad, init
 const senden = (methode: string, d: unknown): RequestInit => ({ method: methode, body: JSON.stringify(d), headers: { 'Content-Type': 'application/json' } })
 const O = (id: string) => `/objekte/${encodeURIComponent(id)}`
 
-export const IFC_EREIGNIS = 'strom-ifc-sitzung'
 const melden = () => window.dispatchEvent(new Event(IFC_EREIGNIS))
 export async function ifcAnmelden(nutzer: string, passwort: string) { const s = await js<Sitzung>('/anmelden', senden('POST', { nutzer, passwort })); melden(); return s }
+/** Konten ohne Passwort im Heimnetz: ohne Rueckfrage herein */
+export const ifcOhnePasswort = async (nutzer: string) => { try { await js<Sitzung>('/anmelden', senden('POST', { nutzer, passwort: '' })); return '' } catch (e) { return e instanceof IfcFehler && e.code !== 401 ? e.message : 'passwort' } }
 export async function ifcAbmelden() { try { await ruf('/abmelden', senden('POST', {})) } catch { /* war nicht angemeldet */ } melden() }
 export const ich = () => js<Sitzung>('/ich')
 export const typen = () => js<Typen>('/typen')
 /** true = Modell vorhanden, false = keins, null = nicht angemeldet oder Dienst nicht da */
 export async function hatModell(id: string): Promise<boolean | null> {
-  try { await ruf(`${O(id)}/verlauf`); return true } catch (e) { return e instanceof IfcFehler && e.code === 404 ? false : null }
+  try { await ruf(`${O(id)}/verlauf`, {}, true); return true } catch (e) { return e instanceof IfcFehler && e.code === 404 ? false : null }
 }
 export const verlauf = (id: string) => js<Version[]>(`${O(id)}/verlauf`)
 export const sicht = (id: string, version?: number) => js<Sicht>(`${O(id)}/ansicht${version ? `?version=${version}` : ''}`)

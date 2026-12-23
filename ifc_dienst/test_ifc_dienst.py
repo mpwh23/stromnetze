@@ -5,7 +5,7 @@ from http.server import ThreadingHTTPServer
 import ifcopenshell, ifcopenshell.api
 import ifc_kern as K
 from ifc_dienst import mache_dienst
-from anmeldung import Anmeldung
+from anmeldung import Anmeldung, im_heimnetz
 import ifc_plan
 HAUS = os.environ.get('IFC_TESTMODELL', '415_Haus_Stufe2.ifc'); TOK = 'test-token-0123456789abcdefgh'
 
@@ -178,10 +178,10 @@ class Sitzung(unittest.TestCase):
         try:
             with urllib.request.urlopen(r) as y: return y.status, y.headers, y.read()
         except urllib.error.HTTPError as e: return e.code, e.headers, e.read()
-    def an_(s, n='u1', p='geheim'):
-        c, h, b = s.ruf('POST', 'anmelden', dict(nutzer=n, passwort=p), X_Forwarded_Prefix='/strom-test/ifc-api/'); return c, (h.get('Set-Cookie') or '')
+    def an_(s, n='u1', p='geheim', **kopf):
+        c, h, b = s.ruf('POST', 'anmelden', dict(nutzer=n, passwort=p), X_Forwarded_Prefix='/strom-test/ifc-api/', **kopf); return c, (h.get('Set-Cookie') or '')
     def test_1_ablauf(s):
-        s.assertEqual(s.ruf('GET', 'ich')[0], 401); s.assertEqual(s.an_(p='falsch')[0], 401); s.assertEqual(s.an_(p='')[0], 401); s.assertEqual(s.an_('offen', 'egal')[0], 403)
+        s.assertEqual(s.ruf('GET', 'ich')[0], 401); s.assertEqual(s.an_(p='falsch')[0], 401); s.assertEqual(s.an_(p='')[0], 401);
         c, k = s.an_(); s.assertEqual(c, 200); s.assertIn('HttpOnly', k); s.assertIn('SameSite=Strict', k); s.assertIn('Path=/strom-test/ifc-api/', k); t = k.split('=', 1)[1].split(';')[0]
         s.assertNotIn(t, K.json.dumps(s.an._s)); s.assertEqual(os.stat(s.d + '/s.json').st_mode & 0o77, 0)
         s.assertEqual(s.ruf('GET', 'ich', k=t)[0], 200); s.assertEqual(s.ruf('PUT', 'objekte/obj-1', s.roh, k=t, x=False)[0], 403); s.assertEqual(s.ruf('PUT', 'objekte/obj-1', s.roh, k=t)[0], 201); s.assertEqual(s.ruf('PUT', 'objekte/obj-2', s.roh, k=t)[0], 404)
@@ -189,6 +189,15 @@ class Sitzung(unittest.TestCase):
         s.assertEqual(json.loads(s.ruf('GET', 'objekte/obj-1/verlauf', k=t)[2])[0]['wer'], 'Nutzer u1'); s.assertEqual(s.ruf('GET', 'ich', Authorization='Bearer x')[0], 401)
         neu = Anmeldung(s.api, s.d + '/s.json', lambda: s.zeit[0]); s.assertEqual(neu.wer(t)['id'], 'u1')
         s.assertEqual(s.ruf('POST', 'abmelden', {}, k=t)[0], 200); s.assertEqual(s.ruf('GET', 'ich', k=t)[0], 401); s.zeit[0] += 15 * 86400; s.assertEqual(s.ruf('GET', 'ich', k=t2)[0], 401)
+    def test_3_ohne_passwort(s):
+        s.assertEqual(s.an_('offen', '', X_Real_IP='93.184.216.34')[0], 403); s.assertEqual(s.an_('offen', '', X_Real_IP='127.0.0.1', X_Forwarded_For='93.184.216.34')[0], 403)
+        c, k = s.an_('offen', '', X_Real_IP='192.168.1.50'); s.assertEqual(c, 200); t = k.split('=', 1)[1].split(';')[0]
+        s.assertEqual(s.ruf('GET', 'ich', k=t, X_Real_IP='192.168.1.50')[0], 200); s.assertEqual(s.ruf('GET', 'ich', k=t, X_Real_IP='93.184.216.34')[0], 403)
+        for _ in range(8): s.assertEqual(s.an_('u1', '')[0], 401)          # leeres Passwort ist nur eine Frage, kein Fehlversuch
+        s.assertEqual(s.an_()[0], 200)
+    def test_4_heimnetz(s):
+        for a, g in (('192.168.1.5', 1), ('10.0.0.1', 1), ('::1', 1), ('fe80::1%eth0', 1), ('fd00::5', 1), ('::ffff:192.168.1.5', 1), ('93.184.216.34', 0), ('2003:e1:2:3::9', 0), ('::ffff:93.184.216.34', 0), ('', 0), ('quatsch', 0)): s.assertEqual(im_heimnetz(a), bool(g), a)
+        s.assertTrue(im_heimnetz('2003:e1:2:3::9', '2003:e1:2:3:aaaa::1')); s.assertFalse(im_heimnetz('2003:e1:2:4::9', '2003:e1:2:3:aaaa::1')); s.assertFalse(im_heimnetz('192.168.1.5', '', ['93.184.216.34']))
     def test_2_bremse(s):
         for _ in range(6): s.assertEqual(s.an_(p='nein')[0], 401)
         s.assertEqual(s.an_()[0], 429); s.zeit[0] += 301; s.assertEqual(s.an_()[0], 200)

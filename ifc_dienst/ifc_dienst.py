@@ -8,7 +8,7 @@ from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import ifc_plan
-from anmeldung import DAUER, KEKS, Anmeldung, StromApi
+from anmeldung import DAUER, KEKS, Anmeldung, StromApi, im_heimnetz
 from ifc_kern import HERKUNFT, LEITUNG, SCHUTZ, TYPEN, Ablage, Fehler, aus_text, vergleich
 
 STAND = '182'
@@ -42,6 +42,8 @@ def mache_dienst(ablage, token=None, anmeldung=None):
             try: k = SimpleCookie(s.headers.get('Cookie') or '').get(KEKS)
             except CookieError: k = None
             return k.value if k else None
+        def intern(s):
+            h = s.headers; return im_heimnetz(h.get('X-Real-IP') or s.client_address[0], h.get('X-Server-Addr') or '', [x for k in ('X-Forwarded-For', 'CF-Connecting-IP') for x in (h.get(k) or '').split(',')])
         def setze(s, wert, dauer):
             pfad = s.headers.get('X-Forwarded-Prefix') or '/'
             if not re.fullmatch(r'/[A-Za-z0-9/_-]*', pfad): pfad = '/'
@@ -59,11 +61,12 @@ def mache_dienst(ablage, token=None, anmeldung=None):
                     # Fremde Seiten koennen diesen Kopf nicht ohne Erlaubnis mitschicken
                     if s.command != 'GET' and s.headers.get('X-Strom') != '1': raise Fehler('Aufruf nicht erlaubt', 403)
                     if t == ['anmelden'] and s.command == 'POST':
-                        d = s.json_(roh); k, n = anmeldung.anmelden(d.get('nutzer'), d.get('passwort'), s.headers.get('X-Real-IP') or s.client_address[0])
+                        d = s.json_(roh); k, n = anmeldung.anmelden(d.get('nutzer'), d.get('passwort'), s.headers.get('X-Real-IP') or s.client_address[0], s.intern())
                         return s.raus(200, n, kopf=s.setze(k, DAUER))
                     if t == ['abmelden'] and s.command == 'POST': anmeldung.abmelden(s.keks()); return s.raus(200, dict(ok=True), kopf=s.setze('', 0))
                     nutzer = anmeldung.wer(s.keks())
                     if not nutzer: raise Fehler('Nicht angemeldet', 401)
+                    if nutzer.get('offen') and not s.intern(): raise Fehler('Dieses Konto hat kein Passwort. Das Hausmodell ist damit nur im Heimnetz erreichbar.', 403)
                     wer = nutzer['name']
                     if t == ['ich']: return s.raus(200, dict(id=nutzer['id'], name=nutzer['name']))
                     if len(t) >= 2 and t[0] == 'objekte' and not anmeldung.darf(nutzer['id'], t[1]): raise Fehler('Dieses Objekt gibt es nicht oder es gehört dir nicht', 404)

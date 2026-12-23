@@ -631,7 +631,7 @@ export function App() {
 
   async function beginUser(user: AppUser, password: string) {
     const authenticated = await loginUser(user.id, password)
-    if (password) void ifcAnmelden(authenticated.id, password).catch(() => undefined) // STROM182_IFC: Modelldienst gleich mit anmelden
+    void ifcAnmelden(authenticated.id, password).catch(() => undefined) // STROM182_IFC: Modelldienst gleich mit anmelden
     await activateUser(authenticated)
   }
 
