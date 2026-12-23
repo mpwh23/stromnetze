@@ -11,7 +11,7 @@ import ifc_plan
 from anmeldung import DAUER, KEKS, Anmeldung, StromApi, im_heimnetz
 from ifc_kern import HERKUNFT, LEITUNG, SCHUTZ, TYPEN, Ablage, Fehler, aus_text, vergleich
 
-STAND = '182'
+STAND = '183'
 MAX = 30 * 1024 * 1024
 CSP = {'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox"}
 

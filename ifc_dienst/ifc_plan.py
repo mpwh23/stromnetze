@@ -5,7 +5,7 @@ Papiermass in mm. Grundriss: rechts = Westen, oben = Sueden (Garten), wie in den
 import csv, datetime, io, json, math
 import numpy as np
 from shapely.geometry import LineString, Point, Polygon, box
-from shapely.ops import polygonize, polylabel, unary_union
+from shapely.ops import linemerge, polygonize, polylabel, unary_union
 from ifc_kern import Fehler, SEITEN, zahl
 
 KURZ = {'Kellergeschoss': 'KG', 'Erdgeschoss': 'EG', 'Obergeschoss': 'OG', 'Dachgeschoss': 'DG', 'Spitzboden': 'SP'}
@@ -16,6 +16,7 @@ STIL = ('.s{stroke:#111;stroke-width:.35;stroke-linejoin:round}.v{stroke:#6b7280
         '.m{fill:none;stroke:#374151;stroke-width:.13}.mt{font-size:2.1px;fill:#111}.r{font-size:2.9px;font-weight:700;fill:#111}.r2{font-size:2.1px;fill:#374151}.e{fill:none;stroke-width:.3;stroke-linecap:round}.et{font-size:1.7px}'
         '.k{fill:none;stroke-width:.3;stroke-dasharray:1.6 .7}.t{font-size:3.6px;font-weight:700}.t2{font-size:2.3px;fill:#374151}text{font-family:Helvetica,Arial,sans-serif}')
 
+FARBE = {'tuer': BLICK['IfcDoor'], 'fenster': BLICK['IfcWindow']}
 def esc(t): return str(t).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
 def mass(v):
     t = f'{abs(v):.3f}'; t = t[:-1] if t.endswith('0') else t
@@ -174,6 +175,7 @@ def grundriss(m, q, version):
         (x0, y0, z0), (x1, y1, z1) = o['loch']; w = o['inwand']; r = box(x0, y0, x1, y1)
         if not w: b.flaeche(box(o['min'][0], o['min'][1], o['max'][0], o['max'][1]), 'd', 'none', o['guid']); continue
         if z0 < z < z1: b.flaeche(r, 'oeff', '#fff', o['guid'], f' data-oeffnung="{o["art"]}"')
+        elif o['art'] == 'durchgang': b.flaeche(r, 'd', 'none', o['guid'], ' data-oeffnung="durchgang"')
         if o['art'] == 'fenster':
             kl = 'v2' if z0 < z < z1 else 'd'; b.flaeche(r, kl, 'none', o['guid'], ' data-oeffnung="fenster"')
             if z0 < z < z1: b.linie([(x0, (o['min'][1] + o['max'][1]) / 2), (x1, (o['min'][1] + o['max'][1]) / 2)] if x1 - x0 > y1 - y0 else [((o['min'][0] + o['max'][0]) / 2, y0), ((o['min'][0] + o['max'][0]) / 2, y1)], 'v2')
@@ -188,9 +190,11 @@ def grundriss(m, q, version):
         p = Polygon(r['umriss']); v, f = next((v, f) for k, v, f in N if k['guid'] == r['guid'])
         l2 = schnittflaeche(v, f, r['z0'] + 2.0)
         if not l2.is_empty and l2.area < p.area - 0.05 and v[:, 2].max() - r['z0'] > 2.05:
-            for w in polys(l2):
-                for c0, c1 in zip(w.exterior.coords, list(w.exterior.coords)[1:]):
-                    if Point((c0[0] + c1[0]) / 2, (c0[1] + c1[1]) / 2).distance(p.exterior) > 0.05: b.linie([c0, c1], 'd'); b.text((c0[0] + c1[0]) / 2, (c0[1] + c1[1]) / 2, '2,00 m', 'r2', dx=12, dy=-.5)
+            kn = [LineString([c0, c1]) for w in polys(l2) for c0, c1 in zip(w.exterior.coords, list(w.exterior.coords)[1:]) if Point((c0[0] + c1[0]) / 2, (c0[1] + c1[1]) / 2).distance(p.exterior) > 0.05]
+            zu = (linemerge(kn) if len(kn) > 1 else kn[0]) if kn else None; zu = sorted(getattr(zu, 'geoms', [zu]) if zu is not None and not zu.is_empty else [], key=lambda l: -l.length)
+            for i, l in enumerate(zu):
+                b.linie(list(l.coords), 'd')
+                if i == 0: q = l.interpolate(0.25, True); b.text(q.x, q.y, '2,00 m', 'r2', dy=-.5)
         c = polylabel(p.buffer(0), 0.05); R = c.distance(p.exterior) * b.k; x0, y0, x1, y1 = p.bounds
         if R < 3.5: b.text(c.x, c.y, r['code'], 'r2', dy=.7); continue
         z4 = [('r', f"{r['code']} · {r['name']}" if R > 9 else r['code']), ('r2', mass(r['flaeche']) + ' m²')] + ([('r2', f'{mass(x1 - x0)} × {mass(y1 - y0)}'), ('r2', 'LH ' + mass(float(v[:, 2].max()) - r['z0']))] if R > 9 else [])
@@ -264,7 +268,7 @@ def wandansicht(m, q, version):
         if lo[2] > 0.06 or hi[2] < -0.06 or hi[2] > 0.9 or hi[0] < 0.02 or lo[0] > w['laenge'] - 0.02 or hi[0] - lo[0] < 0.2: continue
         loch.append((lo[0], lo[1], hi[0], hi[1])); k = box(*loch[-1]).intersection(g)
         if k.is_empty: continue
-        b.flaeche(k, 'v2', BLICK['IfcDoor' if o['art'] == 'tuer' else 'IfcWindow'], o['guid'], ' style="fill:' + BLICK['IfcDoor' if o['art'] == 'tuer' else 'IfcWindow'] + '"')
+        b.flaeche(k, 'v2', FARBE.get(o['art'], '#e5e7eb'), o['guid'], f' data-oeffnung="{o["art"]}" style="fill:{FARBE.get(o["art"], "#e5e7eb")}"')
         x0, y0, x1, y1 = k.bounds; b.text((x0 + x1) / 2, (y0 + y1) / 2, o['name'], 'r'); b.text((x0 + x1) / 2, (y0 + y1) / 2, f'{mass(x1 - x0)} × {mass(y1 - y0)}', 'r2', dy=3.2); kx += [x0, x1]
         if y0 > 0.05 and not any(abs(y0 - q) < 0.02 for q in ky): ky += [y0, y1]
     da = unary_union([schnittflaeche((v_ - L0) @ R, f_, 0.05) for k_, v_, f_ in _netze(m) if not k_['einbau'] and k_['klasse'] in ('IfcWall', 'IfcBeam', 'IfcChimney', 'IfcRoof', 'IfcCovering', 'IfcSlab')] + [box(*o_) for o_ in loch]).buffer(0.004)
@@ -297,7 +301,7 @@ def raumbuch(m):
     for r in a['raeume']:
         k, v, f = next(x for x in _netze(m) if x[0]['guid'] == r['guid']); t = v[f]; vol = abs(float(np.einsum('ij,ij->i', t[:, 0], np.cross(t[:, 1], t[:, 2])).sum()) / 6); p = Polygon(r['umriss']); x0, y0, x1, y1 = p.bounds; tu, fe, ff = [], [], 0.0
         for o in a['oeffnungen']:
-            if 'loch' not in o or o['geschoss'] != r['geschoss']: continue
+            if 'loch' not in o or o['geschoss'] != r['geschoss'] or o['art'] == 'durchgang': continue
             (ax, ay, az), (bx, by, bz) = o['loch']
             if box(ax - .05, ay - .05, bx + .05, by + .05).intersection(p).area > 0.004: (tu if o['art'] == 'tuer' else fe).append(o['name'])
             if o['name'] in fe and o['art'] == 'fenster': ff += max(bx - ax, by - ay) * (bz - az if o['inwand'] else min(bx - ax, by - ay))

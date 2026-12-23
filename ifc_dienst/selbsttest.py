@@ -38,9 +38,12 @@ def main():
         assert ruf('PUT', 'objekte/haus', haus())[0] == 201, 'Modell anlegen'
         c, b, _ = ruf('POST', 'objekte/haus/befehle', dict(basis=1, text='WO-N · Steckdose · 1,20 von links · Höhe 0,30\nWO-N · Schalter · 0,20 von links · Höhe 1,05')); assert c == 200, b
         a, z = json.loads(b)['ergebnis']; c, b, _ = ruf('POST', 'objekte/haus/befehle', dict(basis=2, befehle=[dict(befehl='leitung_auto', von=a, nach=z)])); assert c == 200, b
+        c, b, _ = ruf('POST', 'objekte/haus/befehle', dict(basis=3, befehle=[dict(befehl='wand_anlegen', geschoss='EG', von=[2.5, .2], nach=[2.5, 3.2], dicke=.1, raumname='Kammer'), dict(befehl='oeffnung_anlegen', art='tuer', ort='KA-O', links=1, breite=.8, hoehe=2)])); assert c == 200, b
+        w = json.loads(b)['ergebnis'][0]; c, b, _ = ruf('POST', 'objekte/haus/befehle', dict(basis=4, befehle=[dict(befehl='wand_verschieben', guid=w, um=.2, richtung='W')])); assert c == 200, b
+        c, b, _ = ruf('GET', 'objekte/haus/ansicht'); assert sorted(x['code'] for x in json.loads(b)['raeume']) == ['KA', 'WO'], 'Umbau'
         c, b, _ = ruf('GET', 'objekte/haus/ansicht'); assert c == 200 and len(json.loads(b)['einbauten']) == 3, 'Ansicht'
         for p in ('grundriss?geschoss=EG', 'schnitt?achse=x&pos=2', 'wand?code=WO-N', 'raumbuch.csv'): c, b, _ = ruf('GET', 'objekte/haus/plan/' + p); assert c == 200 and len(b) > 100, (p, b[:200])
-        assert ruf('POST', 'objekte/haus/wiederherstellen', dict(basis=3, version=1))[0] == 200, 'Wiederherstellen'
+        assert ruf('POST', 'objekte/haus/wiederherstellen', dict(basis=5, version=1))[0] == 200, 'Wiederherstellen'
         print(f'PASS Selbsttest IFC-Dienst ({time.time() - t0:.1f} s, ifcopenshell {ifcopenshell.version}, Python {sys.version.split()[0]})')
     finally: srv.shutdown(); shutil.rmtree(d)
 if __name__ == '__main__': sys.stderr = open(os.devnull, 'w') if '-v' not in sys.argv else sys.stderr; main()

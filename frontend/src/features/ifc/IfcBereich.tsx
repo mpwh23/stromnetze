@@ -6,6 +6,7 @@ import Eigenschaften from './Eigenschaften'
 import Erfassen from './Erfassen'
 import Verteiler from './Verteiler'
 import Daten from './Daten'
+import { OeffnungDialog, WandDialog, type NeueWand } from './Bauen'
 import { anlegen, befehle, gemerkt, ich, IFC_EREIGNIS, ifcAnmelden, IfcFehler, ifcOhnePasswort, KURZ, listeSpeichern, merken, sicht as ladeSicht, typen as ladeTypen, wiederherstellen, type Aenderungen, type Befehl, type Sicht, type Sitzung, type Stelle, type Typen } from './api'
 
 const Viewer3D = lazy(() => import('./Viewer3D'))
@@ -15,7 +16,7 @@ type Zustand = 'laedt' | 'anmelden' | 'leer' | 'da' | 'weg'
 
 export default function IfcBereich(p: Props) {
   const [zustand, setZustand] = useState<Zustand>('laedt'); const [sitzung, setSitzung] = useState<Sitzung | null>(null); const [a, setA] = useState<Sicht | null>(null); const [t, setT] = useState<Typen | null>(null); const [auswahl, setAuswahl] = useState<string[]>([]); const [eigen, setEigen] = useState(true)
-  const [sperrtext, setSperrtext] = useState(''); const [meldung, setMeldung] = useState<{ t: string; gut: boolean } | null>(null); const [arbeitet, setArbeitet] = useState(false); const [erfassen, setErfassen] = useState<{ s: Stelle | null } | null>(null); const [zeigGuid, setZeigGuid] = useState<{ guid: string[]; nr: number } | null>(null); const [vergleich, setVergleich] = useState<{ von: number; d: Aenderungen } | null>(null)
+  const [sperrtext, setSperrtext] = useState(''); const [meldung, setMeldung] = useState<{ t: string; gut: boolean } | null>(null); const [arbeitet, setArbeitet] = useState(false); const [erfassen, setErfassen] = useState<{ s: Stelle | null } | null>(null); const [bau, setBau] = useState<{ wand?: NeueWand; stelle?: Stelle } | null>(null); const [zeigGuid, setZeigGuid] = useState<{ guid: string[]; nr: number } | null>(null); const [vergleich, setVergleich] = useState<{ von: number; d: Aenderungen } | null>(null)
   const [geschoss, setGeschossRoh] = useState(gemerkt('geschoss') ?? 'EG'); const [wand, setWand] = useState(''); const [zurueck, setZurueck] = useState<number[]>([]); const war3d = useRef(false); if (p.ansicht === '3d') war3d.current = true; const sperre = useRef(false); const aRef = useRef<Sicht | null>(null); aRef.current = a; const lauf = useRef(0)
   const fehler = useCallback((x: string) => setMeldung({ t: x, gut: false }), []); const gut = useCallback((x: string) => setMeldung({ t: x, gut: true }), [])
   useEffect(() => { if (!meldung?.gut) return; const x = window.setTimeout(() => setMeldung(null), 3500); return () => window.clearTimeout(x) }, [meldung])
@@ -28,12 +29,12 @@ export default function IfcBereich(p: Props) {
       try { s = await ich() } catch (e) { if (!(e instanceof IfcFehler && e.code === 401)) throw e }
       if (!s || s.id !== p.nutzer.id) { const g = await ifcOhnePasswort(p.nutzer.id); if (!ok()) return; if (g) { setSperrtext(g === 'passwort' ? '' : g); setZustand('anmelden'); return } s = await ich() }
       if (!ok()) return
-      setSitzung(s); const [x, y] = await Promise.all([ladeSicht(p.objektId), ladeTypen()]); if (!ok()) return; aRef.current = x; setA(x); setT(y); setZustand('da'); da.current(); setAuswahl((l) => l.filter((g) => x.koerper.some((k) => k.guid === g)))
+      setSitzung(s); const [x, y] = await Promise.all([ladeSicht(p.objektId), ladeTypen()]); if (!ok()) return; aRef.current = x; setA(x); setT(y); setZustand('da'); da.current(); setAuswahl((l) => l.filter((g) => x.koerper.some((k) => k.guid === g) || x.oeffnungen.some((k) => k.guid === g)))
       setWand((w) => (x.raeume.some((r) => r.waende.some((q) => q.code === w)) ? w : [...(x.raeume[0]?.waende ?? [])].sort((q, r) => r.laenge - q.laenge)[0]?.code ?? ''))
       setGeschossRoh((g) => (x.geschosse.some((q) => q.name === g || ['KG', 'EG', 'OG', 'DG', 'SP'].includes(g)) ? g : x.geschosse[0]?.name ?? ''))
     } catch (e) { if (!ok()) return; const c = e instanceof IfcFehler ? e.code : -1; if (c === 401) setZustand('anmelden'); else if (c === 404) { setA(null); setZustand('leer') } else if (aRef.current) fehler((e as Error).message); else { setZustand('weg'); fehler((e as Error).message) } }
   }, [p.objektId, p.nutzer.id, fehler])
-  useEffect(() => { setZustand('laedt'); setA(null); setAuswahl([]); setZurueck([]); setErfassen(null); setVergleich(null); setMeldung(null); void laden() }, [laden])
+  useEffect(() => { setZustand('laedt'); setA(null); setAuswahl([]); setZurueck([]); setErfassen(null); setBau(null); setVergleich(null); setMeldung(null); void laden() }, [laden])
   useEffect(() => { const f = () => { void laden() }; window.addEventListener(IFC_EREIGNIS, f); return () => window.removeEventListener(IFC_EREIGNIS, f) }, [laden])
 
   /** Alle Aenderungen laufen hier durch: senden, neu laden, Rueckgaengig merken */
@@ -67,9 +68,11 @@ export default function IfcBereich(p: Props) {
       {meldung && <div className={`ifc-meldung${meldung.gut ? ' gut' : ''}`} role={meldung.gut ? 'status' : 'alert'}><span>{meldung.t}</span><button type="button" aria-label="Meldung schließen" onClick={() => setMeldung(null)}>×</button></div>}
       <div className="ifc-inhalt">
         {war3d.current && <div className="ifc-lage" hidden={p.ansicht !== '3d'}><Suspense fallback={<div className="ifc-mitte"><span className="ifc-dreher" />3D wird geladen …</div>}><Viewer3D key={p.objektId} sicht={a} aktiv={p.ansicht === '3d'} auswahl={auswahl} setAuswahl={waehle} vergleich={vergleich} onVergleichEnde={() => setVergleich(null)} onStelle={(s) => setErfassen({ s })} onFehler={fehler} zeigGuid={zeigGuid} rechts={p.ansicht === '3d' ? seite : null} rechtsAuf={() => setEigen(true)} /></Suspense></div>}
-        {(p.ansicht === 'grundriss' || p.ansicht === 'wand') && <Plan2D key={p.ansicht} art={p.ansicht} sicht={a} auswahl={auswahl} setAuswahl={waehle} befehl={befehl} onStelle={(s) => setErfassen({ s })} geschoss={geschoss} setGeschoss={setGeschoss} wand={wand} setWand={setWand} zurWand={zurWand} arbeitet={arbeitet} rechts={seite} />}
+        {(p.ansicht === 'grundriss' || p.ansicht === 'wand') && <Plan2D key={p.ansicht} art={p.ansicht} sicht={a} auswahl={auswahl} setAuswahl={waehle} befehl={befehl} onStelle={(s) => { setBau(null); setErfassen({ s }) }} onOeffnung={(stelle) => { setErfassen(null); setBau({ stelle }) }} onWand={(wand) => { setErfassen(null); setBau({ wand }) }} geschoss={geschoss} setGeschoss={setGeschoss} wand={wand} setWand={setWand} zurWand={zurWand} arbeitet={arbeitet} rechts={seite} />}
         {p.ansicht === 'verteiler' && <Verteiler sicht={a} befehl={befehl} arbeitet={arbeitet} zeig={zeig} erfassen={() => { merken('typ', 'verteiler'); setErfassen({ s: null }) }} />}
         {p.ansicht === 'daten' && <Daten sicht={a} laden={async () => { setZurueck([]); await laden() }} onFehler={fehler} onGut={gut} vergleiche={(von, d) => { if (!d.neu.length && !d.geaendert.length && !d.geloescht.length) { gut('Kein Unterschied zwischen den beiden Versionen.'); return } setVergleich({ von, d }); p.onAnsicht('3d') }} />}
+        {bau?.wand && <WandDialog key={JSON.stringify(bau.wand)} sicht={a} neu={bau.wand} befehl={befehl} arbeitet={arbeitet} onZu={() => setBau(null)} setAuswahl={waehle} />}
+        {bau?.stelle && <OeffnungDialog sicht={a} start={bau.stelle} befehl={befehl} arbeitet={arbeitet} onZu={() => setBau(null)} setAuswahl={waehle} />}
         {erfassen && <Erfassen sicht={a} typen={t} start={erfassen.s} onZu={() => setErfassen(null)} befehl={befehl} arbeitet={arbeitet} setAuswahl={waehle} listeSpeichern={async (x) => Boolean(await mache((s) => listeSpeichern(s.objekt, s.version, x), 'Liste übernommen'))} />}
       </div>
     </div>

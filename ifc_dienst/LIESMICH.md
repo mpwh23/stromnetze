@@ -6,6 +6,7 @@ Jede Änderung legt eine neue, vollständige Datei ab. Alte Versionen bleiben li
 | Datei | Aufgabe |
 |---|---|
 | `ifc_kern.py` | Lesen, Befehle (Einbauten, Stromkreise, Schutzgeräte, Leitungen, Türen verschieben), Vergleich, Versionen |
+| `ifc_bau.py` | Umbau: Wände verschieben, Dicke, Länge, Höhe, zeichnen, löschen; Türen, Fenster und Durchgänge anlegen, ändern, löschen. Räume, anstoßende Wände und Einbauten gehen mit |
 | `ifc_plan.py` | Grundriss, Schnitt, Wandansicht als SVG im Maßstab; Raumbuch, Einbauten, Stromkreise als CSV |
 | `anmeldung.py` | Sitzungen. Passwort und Objektrechte prüft die vorhandene Stromnetze-API |
 | `ifc_dienst.py` | HTTP, nur auf 127.0.0.1 |

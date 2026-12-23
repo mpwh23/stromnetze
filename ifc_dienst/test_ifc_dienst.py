@@ -37,7 +37,7 @@ class Dienst(Basis):
         codes = [w['code'] for r in a['raeume'] for w in r['waende']]; s.assertEqual(len(codes), len(set(codes)))
         for r in a['raeume']:                                        # Umriss: Raum muss auf der richtigen Seite liegen
             for w in r['waende']: s.assertAlmostEqual(math.dist(w['links'], w['rechts']), w['laenge'], 2)
-        s.assertEqual(s.ruf('GET', f'objekte/{o}/ansicht', kopf={'If-None-Match': f'"{o}-1-182"'})[0], 304)
+        s.assertEqual(s.ruf('GET', f'objekte/{o}/ansicht', kopf={'If-None-Match': f'"{o}-1-183"'})[0], 304)
     def test_03_steckdose_lage(s):
         o = s.objekt(); c, r = s.ruf('POST', f'objekte/{o}/befehle', dict(basis=1, text='HK-N · Doppelsteckdose · 1,20 von links · Höhe 1,10 · Aufputz')); s.assertEqual(c, 200, r)
         e = s.ruf('GET', f'objekte/{o}/ansicht')[1]['einbauten'][0]
@@ -157,6 +157,59 @@ class Dienst(Basis):
         s.assertEqual(s.bef(o, 3, dict(befehl='oeffnung_verschieben', guid=t, um=0.05, richtung='O'))[0], 200)
         jetzt = json.loads(s.a.ansicht(o)); neu = json.loads(json.dumps(K.Modell(s.a.pfad(o, 4)).ansicht())); jetzt.pop('objekt'); jetzt.pop('version'); s.maxDiff = 2000
         for k in neu: s.assertEqual(jetzt[k], neu[k], k)
+
+
+class Umbau(unittest.TestCase):
+    """Waende, Tueren und Fenster aendern. Geprueft wird nach jedem Schritt das ganze Modell."""
+    def setUp(s): s.m = K.Modell(HAUS); s.fl = s.flaechen()
+    def flaechen(s): return {c: round(r['poly'].area, 2) for c, r in s.m.raeume.items()}
+    def w(s, n): return next(x.GlobalId for x in s.m.f.by_type('IfcWall') if x.Name == n)
+    def o(s, n): return next(x.GlobalId for x in s.m.f.by_type('IfcDoor') + s.m.f.by_type('IfcWindow') if x.Name == n)
+    def tu(s, b, **k):
+        g = s.m.befehl(dict(befehl=b, **k)); s.assertEqual(s.m.pruefen(), []); guids = [x.GlobalId for x in s.m.f.by_type('IfcRoot')]; s.assertEqual(len(guids), len(set(guids)))
+        for e in s.m.f.by_type('IfcWall') + s.m.f.by_type('IfcSpace') + s.m.f.by_type('IfcDoor') + s.m.f.by_type('IfcWindow'):      # jeder Koerper geschlossen, keine leeren
+            v, f = s.m.netz(e); s.assertGreater(len(f), 7, e.Name); k = {}
+            for t in f:
+                for i in range(3): q = (tuple(v[t[i]].round(4)), tuple(v[t[(i + 1) % 3]].round(4))); k[q] = k.get(q, 0) + 1
+            s.assertTrue(all(k.get((y, x), 0) == n for (x, y), n in k.items()), f'{e.Name} ist offen')
+        for st in s.m.f.by_type('IfcBuildingStorey'):                          # Raeume ueberschneiden sich nicht
+            r = s.m._stockraeume(st)
+            for i, a in enumerate(r):
+                for b in r[i + 1:]: s.assertLess(a['poly'].intersection(b['poly']).area, 0.01)
+        neu = K.Modell(daten=s.m.f.to_string()); s.assertEqual({c: round(r['poly'].area, 2) for c, r in neu.raeume.items()}, s.flaechen()); return g
+    def anders(s): n = s.flaechen(); return {c: (s.fl.get(c), n.get(c)) for c in {*s.fl, *n} if s.fl.get(c) != n.get(c)}
+    def nein(s, text, b, **k):
+        with s.assertRaisesRegex(K.Fehler, text): s.m.befehl(dict(befehl=b, **k))
+    def test_1_verschieben(s):
+        t = next(x for x in s.m.sicht()['oeffnungen'] if x['name'] == 'T02'); s.tu('wand_verschieben', guid=s.w('Innenwand KG-02'), um=0.25, richtung='N'); d = s.anders(); s.assertEqual(set(d), {'WK', 'HK'}); s.assertAlmostEqual(d['WK'][1] - d['WK'][0], d['HK'][0] - d['HK'][1], 1)
+        n = next(x for x in s.m.sicht()['oeffnungen'] if x['name'] == 'T02'); s.assertAlmostEqual(n['min'][1] - t['min'][1], -0.25, 3); s.assertAlmostEqual(n['loch'][0][1] - t['loch'][0][1], -0.25, 3); s.assertAlmostEqual(n['anschlag'][1] - t['anschlag'][1], -0.25, 3)
+    def test_2_schraege(s):
+        s.tu('wand_verschieben', guid=s.w('Ausbau 2008 DG-06'), um=0.2, richtung='S'); s.assertEqual(set(s.anders()), {'TD', 'FD', 'GZ'}); r = s.m.raeume['GZ']; v, _ = s.m.netz(r['ifc']); s.assertAlmostEqual(v[:, 2].max() - r['z0'], 2.6, 2)
+    def test_3_nein(s):
+        s.nein('Außenwand', 'wand_verschieben', guid=s.w('Fassade Süd (Garten)'), um=0.2, richtung='S'); s.nein('Außenwand', 'wand_loeschen', guid=s.w('Haustrennwand links (zu Haus 414)')); s.nein('quer', 'wand_verschieben', guid=s.w('Innenwand KG-02'), um=0.2, richtung='O')
+        s.nein('Schornstein', 'wand_verschieben', guid=s.w('Innenwand KG-05'), um=0.3, richtung='W'); s.nein('Treppe', 'wand_verschieben', guid=s.w('Innenwand EG-06'), um=0.6, richtung='O'); s.nein('geteilt', 'wand_verschieben', guid=s.w('Innenwand KG-02'), um=2.2, richtung='S'); s.nein('nicht frei', 'wand_ende', guid=s.w('Innenwand KG-02'), seite='W', um=-0.2)
+        s.nein('Außenkante', 'wand_dicke', guid=s.w('Fassade Süd (Garten)'), dicke=0.45, seite='S'); s.nein('keine Wand', 'wand_loeschen', guid=s.o('T06')); s.assertEqual(s.anders(), {})
+    def test_4_dicke_ende_hoehe(s):
+        g = s.w('Innenwand KG-02'); s.tu('wand_dicke', guid=g, dicke=0.115, seite='S'); w = next(x for x in s.m.sicht()['waende'] if x['guid'] == g); s.assertAlmostEqual(w['dicke'], 0.115, 3); t = next(x for x in s.m.sicht()['oeffnungen'] if x['name'] == 'T02'); s.assertAlmostEqual(t['loch'][1][1] - t['loch'][0][1], 0.121, 2)
+        s.tu('wand_ende', guid=s.w('Innenwand KG-04'), seite='W', um=0.3); s.assertAlmostEqual(s.anders()['VR'][1] - s.anders()['VR'][0], -0.07, 1); s.tu('wand_hoehe', guid=s.w('Brüstung am Treppenantritt'), hoehe=0.9)
+    def test_5_loeschen(s):
+        s.tu('wand_loeschen', guid=s.w('Innenwand KG-02')); d = s.anders(); s.assertIsNone(d['WK'][1]); s.assertGreater(d['HK'][1], 12.3); s.assertFalse([x for x in s.m.f.by_type('IfcDoor') if x.Name == 'T02']); s.assertEqual(len(s.m.raeume), 20)
+    def test_6_anlegen(s):
+        g = s.tu('wand_anlegen', geschoss='DG', von=[4.6, 0.3], nach=[4.6, 3.75], dicke=0.1, raumname='Kammer'); s.assertIn('KA', s.m.raeume); d = s.anders(); s.assertAlmostEqual(d['GZ'][0], d['GZ'][1] + d['KA'][1] + 0.36, 1); s.assertAlmostEqual(next(x for x in s.m.sicht()['waende'] if x['guid'] == g)['laenge'], 3.61, 1)
+        t = s.tu('oeffnung_anlegen', art='tuer', ort='KA-O', links=2.6, breite=0.7, hoehe=1.98, band='rechts', oeffnet='hinaus'); q = next(x for x in s.m.sicht()['oeffnungen'] if x['guid'] == t); s.assertEqual(q['name'], 'T15'); s.assertLess(q['offen'][0], q['anschlag'][0])
+        s.nein('Außenwand|Einbauten', 'wand_loeschen', guid=s.w('Kniestock Süd'))
+        s.tu('wand_loeschen', guid=g); s.assertNotIn('KA', s.m.raeume); s.assertAlmostEqual(s.flaechen()['GZ'], s.fl['GZ'], 1)
+    def test_7_einbauten_wandern(s):
+        a = s.tu('einbau_anlegen', typ='steckdose', ort='WK-O2', links=1.4, hoehe=1.0); b = s.tu('einbau_anlegen', typ='schalter', ort='WK-S', links=0.5, hoehe=1.0); vor = {q['guid']: q for q in s.m.ansicht(False)['einbauten']}
+        s.tu('wand_verschieben', guid=s.w('Innenwand KG-06'), um=0.1, richtung='W'); n = {q['guid']: q for q in s.m.ansicht(False)['einbauten']}; s.assertAlmostEqual(n[a]['lage'][0] - vor[a]['lage'][0], 0.1, 3); s.assertEqual(n[b]['lage'], vor[b]['lage'])
+        for q in n.values(): r, w, M = s.m.punkt(q['eigenschaften']['Ort'], q['eigenschaften']['Abstand_links'], q['eigenschaften']['Hoehe']); s.assertLess(math.dist(M[:3, 3], q['lage']), 0.02)
+        s.nein('sitzen noch Einbauten', 'wand_loeschen', guid=s.w('Innenwand KG-06'))
+    def test_8_oeffnungen(s):
+        d = s.tu('oeffnung_anlegen', art='tuer', ort='HK-O', links=1.5, breite=0.8, hoehe=1.98); s.tu('oeffnung_aendern', guid=d, breite=0.9); q = next(x for x in s.m.sicht()['oeffnungen'] if x['guid'] == d); s.assertAlmostEqual(q['loch'][1][1] - q['loch'][0][1], 0.9, 3); s.assertAlmostEqual(math.dist(q['anschlag'], q['offen']), 0.9, 3)
+        s.nein('sitzt schon', 'oeffnung_anlegen', art='durchgang', ort='VR-W', links=3.6, breite=0.9, hoehe=2); s.nein('höher als', 'oeffnung_anlegen', art='tuer', ort='HK-O', links=0.2, breite=0.8, hoehe=2.3); s.nein('nur', 'oeffnung_anlegen', art='tuer', ort='HK-O', links=3, breite=0.8, hoehe=2)
+        g = s.tu('oeffnung_anlegen', art='durchgang', ort='HK-O', links=0.2, breite=0.9, hoehe=2); s.assertEqual(next(x for x in s.m.sicht()['oeffnungen'] if x['guid'] == g)['art'], 'durchgang'); s.tu('oeffnung_loeschen', guid=g); s.tu('oeffnung_loeschen', guid=d)
+        s.tu('oeffnung_aendern', guid=s.o('F03'), breite=1.2, hoehe=1.5, bruestung=0.6, ort='AZ-N', links=0.5); q = next(x for x in s.m.sicht()['oeffnungen'] if x['name'] == 'F03'); s.assertAlmostEqual(q['loch'][0][2], 0.6, 3); s.tu('oeffnung_loeschen', guid=s.o('T06')); s.assertEqual(s.anders(), {})
+        s.tu('einbau_anlegen', typ='steckdose', ort='HK-O', links=1.8, hoehe=1); s.nein('Dort sitzt', 'oeffnung_anlegen', art='tuer', ort='HK-O', links=1.5, breite=0.8, hoehe=1.98)
 
 
 class FakeApi:

@@ -104,7 +104,9 @@ def raumwaende(space, s=None, netz=None):
     return aus, poly, z0
 
 
-class Modell:
+from ifc_bau import Bau
+
+class Modell(Bau):
     def __init__(s, pfad=None, daten=None):
         try:
             s.f = ifcopenshell.open(pfad) if pfad else ifcopenshell.file.from_string(daten.decode('utf-8', 'replace') if isinstance(daten, bytes) else daten)
@@ -203,6 +205,19 @@ class Modell:
             p = U.get_psets(e).get('Haus415', {})
             if 'Anschlag_X' in p: q['anschlag'], q['offen'] = [p['Anschlag_X'], p['Anschlag_Y']], [p['Offen_X'], p['Offen_Y']]
             a['oeffnungen'].append(q)
+        a['waende'] = []; je = {}
+        for w in s.f.by_type('IfcWall'): je.setdefault(getattr(U.get_container(w), 'GlobalId', None), []).append(w)
+        for w in s.f.by_type('IfcWall'):
+            c = U.get_container(w)
+            for h in w.HasOpenings:
+                o = h.RelatedOpeningElement
+                if not o.HasFillings:
+                    v, _ = _netz(o, s.geo); L = [[_r(x) for x in v.min(0)], [_r(x) for x in v.max(0)]]; a['oeffnungen'].append(dict(guid=o.GlobalId, art='durchgang', name=o.Name if (o.Name or '').startswith('Durchgang') else 'Durchgang', geschoss=c.Name if c else None, min=L[0], max=L[1], loch=L, inwand=True))
+            try: p, z0, zo = s._umriss(w)
+            except Fehler: continue
+            la = s._laengs(p); b = p.bounds; aus = s._aussen(w, p, c, je[c.GlobalId]) if c else set()
+            fest = bool(aus & ({'N', 'S'} if la == 0 else {'O', 'W'})) or (w.Name or '').lower().startswith(('fassade', 'haustrennwand', 'kniestock'))
+            a['waende'].append(dict(guid=w.GlobalId, name=w.Name, geschoss=c.Name if c else None, umriss=[[_r(x), _r(y)] for x, y in p.exterior.coords[:-1]], laengs='x' if la == 0 else 'y', dicke=_r(b[3 - la] - b[1 - la]), laenge=_r(b[2 + la] - b[la]), hoehe=_r(zo - z0), fest=fest, aussen=sorted(aus), oeffnungen=[(next((x.RelatedBuildingElement for x in h.RelatedOpeningElement.HasFillings), h.RelatedOpeningElement)).GlobalId for h in w.HasOpenings]))
         if koerper:
             for e in s.f.by_type('IfcElement'):
                 if e.Representation and not e.is_a('IfcOpeningElement'):
@@ -456,7 +471,7 @@ class Modell:
 
     def oeffnung_verschieben(s, b):
         """Tuer oder Fenster entlang der Wand verschieben; Groesse und Hoehe bleiben"""
-        e = s.hole(b.get('guid')); fv = [r.RelatingOpeningElement for r in getattr(e, 'FillsVoids', ())]
+        e = s.hole(b.get('guid')); fv = [e] if e.is_a('IfcOpeningElement') else [r.RelatingOpeningElement for r in getattr(e, 'FillsVoids', ())]
         if not fv or not fv[0].VoidsElements: raise Fehler('Verschieben geht nur bei Türen und Fenstern in Wänden')
         op = fv[0]; w = op.VoidsElements[0].RelatingBuildingElement
         if not w.is_a('IfcWall'): raise Fehler('Dachfenster lassen sich hier nicht verschieben')
@@ -473,14 +488,18 @@ class Modell:
             if o != op:
                 q, _ = _netz(o, s.geo); a, c = q.min(0), q.max(0)
                 if (lo + t < c - 0.02).all() and (a < hi + t - 0.02).all(): raise Fehler('Dort sitzt schon eine andere Öffnung')
-        s._wn = {}; s._formen = {}; s._raeume = None
-        for x in (op, e):
+        s._veraendert(w, op, e)
+        for q_, x_ in s._einbauten_bei(s._stock(w)):
+            if 'Abstand_links' in x_:
+                c = PL.get_local_placement(q_.ObjectPlacement)[:3, 3]
+                if (c > lo + t - 0.045).all() and (c < hi + t + 0.045).all(): raise Fehler(f'Dort sitzt „{q_.Name}“. Bitte zuerst versetzen.', einbau=q_.GlobalId)
+        for x in dict.fromkeys((op, e)):
             m = PL.get_local_placement(x.ObjectPlacement); m[:3, 3] += t; api('geometry.edit_object_placement', s.f, product=x, matrix=m, should_transform_children=False)
         p = U.get_psets(e).get('Haus415', {})
         if 'Anschlag_X' in p: s._pset(e, 'Haus415', {k: _r(p[k] + t[0 if k.endswith('X') else 1]) for k in ('Anschlag_X', 'Anschlag_Y', 'Offen_X', 'Offen_Y')})
         s._pset(e, 'Haus415_Notiz', dict(Notiz=f'verschoben um {um:.3f} m nach {SEITE_NAME[ri]}', Datum=datetime.date.today().isoformat())); return e.GlobalId
 
-    BEFEHLE = ('kreis_aendern', 'kreis_loeschen', 'schutz_anlegen', 'schutz_loeschen', 'leitung_auto', 'raum_aendern', 'notiz_setzen', 'oeffnung_verschieben', 'einbau_anlegen', 'einbau_verschieben', 'einbau_aendern', 'einbau_loeschen', 'kreis_anlegen', 'kreis_zuordnen', 'leitung_anlegen')
+    BEFEHLE = (*Bau.BAU, 'kreis_aendern', 'kreis_loeschen', 'schutz_anlegen', 'schutz_loeschen', 'leitung_auto', 'raum_aendern', 'notiz_setzen', 'oeffnung_verschieben', 'einbau_anlegen', 'einbau_verschieben', 'einbau_aendern', 'einbau_loeschen', 'kreis_anlegen', 'kreis_zuordnen', 'leitung_anlegen')
     def befehl(s, b):
         if not isinstance(b, dict) or b.get('befehl') not in s.BEFEHLE: raise Fehler('Befehl unbekannt', moeglich=list(s.BEFEHLE))
         g = getattr(s, b['befehl'])(b); s._formen.pop(g, None); s._sicht = None; return g
@@ -623,7 +642,7 @@ class Ablage:
             v, b = s._basis(objekt, basis)
             if b != v: raise Fehler(f'Das Modell ist inzwischen bei Version {v}, deine Änderung beruht auf {b}', 409, aktuell=v)
             if not liste: raise Fehler('Keine Befehle')
-            m = s.modell(objekt, v, frisch=True); m._formen = dict(s.modell(objekt, v)._formen); erg = []; vor = [] if nur_pruefen else None
+            m = s.modell(objekt, v, frisch=True); alt = s.modell(objekt, v); m._formen = dict(alt._formen); m._vn, m._um = dict(getattr(alt, '_vn', {})), dict(getattr(alt, '_um', {})); erg = []; vor = [] if nur_pruefen else None
             for i, q in enumerate(liste):
                 try:
                     erg.append(m.befehl(q))
