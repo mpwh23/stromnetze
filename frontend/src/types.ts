@@ -153,7 +153,7 @@ export type Overview = {
   circuits: number
 }
 
-export type ViewMode = 'floorplan' | 'wall' | 'board' | 'threeD' | 'model' // STROM182_IFC
+export type ViewMode = 'floorplan' | 'wall' | 'board' | 'threeD' | 'model' | 'objects' // STROM184_IFC
 
 
 

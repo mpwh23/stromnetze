@@ -17,12 +17,13 @@ def haus():
         e = api('root.create_entity', f, ifc_class=k, name=n, predefined_type=pt); m = np.eye(4); m[:3, 3] = ((x0 + x1) / 2, (y0 + y1) / 2, z0); api('geometry.edit_object_placement', f, product=e, matrix=m)
         g = f.createIfcExtrudedAreaSolid(f.createIfcRectangleProfileDef('AREA', None, None, x1 - x0, y1 - y0), None, f.createIfcDirection((0., 0., 1.)), z1 - z0); e.Representation = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(b, 'Body', 'SweptSolid', [g])]); return e
     w = [kiste('IfcWall', n, *q) for n, q in (('Nord', (0., 0., 0., 4., .2, 2.5)), ('Süd', (0., 3.2, 0., 4., 3.4, 2.5)), ('Ost', (0., .2, 0., .2, 3.2, 2.5)), ('West', (3.8, .2, 0., 4., 3.2, 2.5)))] + [kiste('IfcSlab', 'Boden', 0., 0., -.2, 4., 3.4, 0., 'FLOOR')]
+    c.TrueNorth = f.createIfcDirection((0., -1.))
     api('spatial.assign_container', f, products=w, relating_structure=st); r = kiste('IfcSpace', 'WO', .2, .2, 0., 3.8, 3.2, 2.5); r.LongName = 'Wohnen'; api('aggregate.assign_object', f, products=[r], relating_object=st)
     s = api('system.add_system', f, ifc_class='IfcDistributionSystem'); s.Name, s.ObjectType = 'Strom', 'EL'; return f.to_string().encode()
 
 class Api:
     def anmelden(s, n, p): return dict(id='u1', name='Test') if (n, p) == ('u1', 'richtig') else None
-    def objekte(s, n): return {'haus': 'Haus'}
+    def objekte(s, n): return {'haus': 'Haus', 'neu1': 'Neu'}
 
 def main():
     d = tempfile.mkdtemp(); t0 = time.time(); srv = ThreadingHTTPServer(('127.0.0.1', 0), mache_dienst(Ablage(d + '/o'), None, Anmeldung(Api(), d + '/s.json'))); threading.Thread(target=srv.serve_forever, daemon=True).start(); keks = ''
@@ -43,6 +44,14 @@ def main():
         c, b, _ = ruf('GET', 'objekte/haus/ansicht'); assert sorted(x['code'] for x in json.loads(b)['raeume']) == ['KA', 'WO'], 'Umbau'
         c, b, _ = ruf('GET', 'objekte/haus/ansicht'); assert c == 200 and len(json.loads(b)['einbauten']) == 3, 'Ansicht'
         for p in ('grundriss?geschoss=EG', 'schnitt?achse=x&pos=2', 'wand?code=WO-N', 'raumbuch.csv'): c, b, _ = ruf('GET', 'objekte/haus/plan/' + p); assert c == 200 and len(b) > 100, (p, b[:200])
+        # Stand 184: leeres Modell, Zeichnen, Objekt, Verbindung, Bericht
+        assert ruf('POST', 'objekte/neu1/neu', dict(name='Neu'))[0] == 201, 'leeres Modell'
+        c, b, _ = ruf('POST', 'objekte/neu1/befehle', dict(basis=1, befehle=[dict(befehl='raum_anlegen', geschoss='EG', punkte=[[0, 0], [4, 0], [4, 3], [0, 3]], name='Küche'), dict(befehl='raum_anlegen', geschoss='EG', punkte=[[4.115, 0], [7, 0], [7, 3], [4.115, 3]], name='Bad'), dict(befehl='geschoss_anlegen', name='Obergeschoss'), dict(befehl='geschoss_kopieren', von='EG', nach='OG', was='alles'), dict(befehl='dach_anlegen', geschoss='OG', von=[0, 0], nach=[7, 0], neigung=40, hoehe=1), dict(befehl='einbau_anlegen', typ='verteiler', ort='KÜ-W', links=1, hoehe=1.5), dict(befehl='einbau_anlegen', typ='steckdose', ort='BA-O', links=1, hoehe=.3)])); assert c == 200, b
+        e = json.loads(b)['ergebnis']; c, b, _ = ruf('POST', 'objekte/neu1/befehle', dict(basis=2, befehle=[dict(befehl='verbinden', von=e[5], nach=e[6]), dict(befehl='objekt_anlegen', geschoss='EG', x=6, y=2, definition=dict(name='Speicher', kategorie='speicher', breite=.6, tiefe=.6, hoehe=1.5, form='zylinder'))])); assert c == 200, b
+        c, b, _ = ruf('GET', 'objekte/neu1/ansicht'); a = json.loads(b); assert len(a['raeume']) == 4 and len(a['objekte']) == 1 and len(a['dach']) == 1, 'Zeichnen'
+        assert ruf('GET', 'objekte/neu1/bericht')[0] == 200, 'Bericht'
+        w = next(x for x in next(r for r in a['raeume'] if r['name'] == 'Küche')['waende'] if x['laenge'] > 3.9); c, b, _ = ruf('POST', 'objekte/neu1/befehle', dict(basis=3, befehle=[dict(befehl='einbau_anlegen', typ='durchfuehrung', ort=w['code'], links=.3, hoehe=2, durchmesser=.1), dict(befehl='bauteil_schieben', guid=a['objekte'][0]['guid'], dx=.05)])); assert c == 200, b
+        c, b, _ = ruf('GET', 'objekte/neu1/sicherung'); assert c == 200 and b[:2] == b'PK', 'Sicherung'
         assert ruf('POST', 'objekte/haus/wiederherstellen', dict(basis=5, version=1))[0] == 200, 'Wiederherstellen'
         print(f'PASS Selbsttest IFC-Dienst ({time.time() - t0:.1f} s, ifcopenshell {ifcopenshell.version}, Python {sys.version.split()[0]})')
     finally: srv.shutdown(); shutil.rmtree(d)

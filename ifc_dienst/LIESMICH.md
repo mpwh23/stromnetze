@@ -7,7 +7,11 @@ Jede Änderung legt eine neue, vollständige Datei ab. Alte Versionen bleiben li
 |---|---|
 | `ifc_kern.py` | Lesen, Befehle (Einbauten, Stromkreise, Schutzgeräte, Leitungen, Türen verschieben), Vergleich, Versionen |
 | `ifc_bau.py` | Umbau: Wände verschieben, Dicke, Länge, Höhe, zeichnen, löschen; Türen, Fenster und Durchgänge anlegen, ändern, löschen. Räume, anstoßende Wände und Einbauten gehen mit |
-| `ifc_plan.py` | Grundriss, Schnitt, Wandansicht als SVG im Maßstab; Raumbuch, Einbauten, Stromkreise als CSV |
+| `ifc_zeichnen.py` | Leeres Modell, Geschosse, Räume, Außenwände, Aussparungen, Treppen, Dachflächen, Räume erkennen |
+| `ifc_objekte.py` | Objekttypen, Objekte, Anschlüsse, Verbindungen mit Wegsuche, offene Punkte, Fotos |
+| `ifc_bauteil.py` | Bauteile eingelesener Modelle nachbessern (Name, Maß, Lage, löschen), Annahmen bestätigen |
+| `ifc_analyse.py` | Fremde IFC einlesen (IFC2x3 nach IFC4, Einheiten, Kürzel, Räume), Bericht, Umwandlung der bisherigen Zeichnung |
+| `ifc_plan.py` | Grundriss, Schnitt, Wandansicht als SVG im Maßstab; Raumbuch, Auslässe, Leitungen, Objekte, Stromkreise, offene Punkte als CSV |
 | `anmeldung.py` | Sitzungen. Passwort und Objektrechte prüft die vorhandene Stromnetze-API |
 | `ifc_dienst.py` | HTTP, nur auf 127.0.0.1 |
 | `selbsttest.py` | Kurzer Test nach der Installation, braucht keine Hausdatei |
@@ -18,7 +22,7 @@ Jede Änderung legt eine neue, vollständige Datei ab. Alte Versionen bleiben li
 - Programm `/opt/strom-ifc/app`, Python-Umgebung `/opt/strom-ifc/venv`, Daten `/var/lib/strom-ifc` (nur Benutzer `strom-ifc`)
 - Dienst `strom-ifc.service`, Port 8096 auf localhost, nginx-Adresse `/strom-test/ifc-api/`
 - Protokoll: `sudo journalctl -u strom-ifc -n 50`
-- Sicherung: `/var/lib/strom-ifc/objekte` kopieren. Die Dateien `v000001.ifc` … lassen sich mit jedem IFC-Programm öffnen.
+- Sicherung: `/var/lib/strom-ifc` kopieren, oder in der App „Sicherung mit Fotos“. Die Dateien `v000001.ifc` … lassen sich mit jedem IFC-Programm öffnen. Versionen, die mehr als 25 zurückliegen, sind mit gzip gepackt (`.ifc.gz`).
 
 ## Zugang
 
@@ -28,9 +32,9 @@ Programme: `IFC_TOKEN` in der Umgebung setzen und als `Authorization: Bearer` mi
 
 ## Adressen
 
-`PUT /objekte/{id}` anlegen · `GET …/ansicht`, `…/ifc`, `…/verlauf`, `…/bauteile/{guid}`, `…/aenderungen?von&bis` · `POST …/befehle {basis, befehle, text, pruefen}` · `POST …/import?basis=N[&pruefen=1]` · `POST …/wiederherstellen {basis, version}` · `GET …/plan/grundriss?geschoss=EG`, `…/plan/schnitt?achse=x&pos=2.4&blick=W`, `…/plan/wand?code=WO-S`, `…/plan/raumbuch.csv`, `…/plan/einbauten.csv`, `…/plan/stromkreise.csv` · `GET|PUT …/ansichten`
+`PUT /objekte/{id}` anlegen (IFC, .ifczip oder Sicherung) · `POST …/neu {name}` leeres Modell · `POST …/umwandeln {name, projekt}` · `GET …/stand`, `…/bericht`, `…/sicherung` · `POST|GET …/fotos` · `GET …/ansicht`, `…/ifc`, `…/verlauf`, `…/bauteile/{guid}`, `…/aenderungen?von&bis` · `POST …/befehle {basis, befehle, text, pruefen}` · `POST …/import?basis=N[&pruefen=1]` · `POST …/wiederherstellen {basis, version}` · `GET …/plan/grundriss?geschoss=EG`, `…/plan/schnitt?achse=x&pos=2.4&blick=W`, `…/plan/wand?code=WO-S`, `…/plan/raumbuch.csv`, `…/plan/einbauten.csv`, `…/plan/stromkreise.csv` · `GET|PUT …/ansichten`
 
-`basis` ist die Version, auf der die Änderung beruht. Hat inzwischen jemand anders gespeichert, kommt 409 und nichts wird überschrieben.
+`basis` ist die Version, auf der die Änderung beruht. Hat inzwischen jemand anders gespeichert, kommt 409 und nichts wird überschrieben. Mit `mischen: true` wird trotzdem gespeichert, wenn die neuen Befehle nichts betreffen, was seitdem geändert wurde.
 
 ## Pakete
 

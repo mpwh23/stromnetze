@@ -74,6 +74,12 @@ export const iconSet169: Record<string, readonly [IconTone169, string]> = {
   "tv": ["object", "<rect class=\"at\" x=\"3\" y=\"4.5\" width=\"18\" height=\"12\" rx=\"1\"/><rect x=\"3\" y=\"4.5\" width=\"18\" height=\"12\" rx=\"1\"/><path d=\"M9 20.5h6M12 16.5v4\"/>"],
   "walls-transparent": ["view", "<rect class=\"t\" x=\"3\" y=\"3\" width=\"12\" height=\"12\" rx=\"1\"/><rect x=\"3\" y=\"3\" width=\"12\" height=\"12\" rx=\"1\"/><rect class=\"at\" x=\"9\" y=\"9\" width=\"12\" height=\"12\" rx=\"1\"/><rect class=\"a\" x=\"9\" y=\"9\" width=\"12\" height=\"12\" rx=\"1\" stroke-dasharray=\"2.6 2.2\"/>"],
   "wall-edit": ["view", "<rect class=\"t\" x=\"3\" y=\"3.5\" width=\"12\" height=\"17\" rx=\"1\"/><rect x=\"3\" y=\"3.5\" width=\"12\" height=\"17\" rx=\"1\"/><path d=\"M3 9.2h12M3 14.8h12\"/><path class=\"at\" d=\"M13 21l.6-3.6 6.2-6.2 3 3-6.2 6.2z\"/><path class=\"a\" d=\"M13 21l.6-3.6 6.2-6.2 3 3-6.2 6.2zM18.2 12.8l3 3\"/>"],
+  "help": ["view", "<path class=\"at\" d=\"M12 21c-1.5-3.5-6-5.6-6-10.5a6 6 0 0 1 12 0C18 15.4 13.500 17.500 12 21z\"/><path d=\"M12 21c-1.500-3.500-6-5.600-6-10.500a6 6 0 0 1 12 0C18 15.400 13.500 17.500 12 21z\"/><path class=\"a\" d=\"M12 7.500v3.500M12 13.200v.2\"/>"], // STROM184
+  "edit": ["edit", "<path class=\"at\" d=\"M4 20l1-4L16 5l3 3L8 19z\"/><path d=\"M4 20l1-4L16 5l3 3L8 19z\"/><path class=\"a\" d=\"M13.500 7.500l3 3\"/>"],
+  "cable": ["power", "<path d=\"M4 18c5 0 3-12 8-12s3 12 8 12\"/><circle class=\"af\" cx=\"4\" cy=\"18\" r=\"1.800\"/><circle class=\"af\" cx=\"20\" cy=\"18\" r=\"1.800\"/>"],
+  "connect": ["power", "<rect x=\"3\" y=\"3.500\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"15\" y=\"14.500\" width=\"6\" height=\"6\" rx=\"1\"/><path class=\"a\" d=\"M6 9.500V17.500H15\"/>"],
+  "camera": ["view", "<path class=\"at\" d=\"M3.500 8h4l1.500-2.500h6L16.500 8h4v11h-17z\"/><path d=\"M3.500 8h4l1.500-2.500h6L16.500 8h4v11h-17z\"/><circle class=\"a\" cx=\"12\" cy=\"13\" r=\"3.300\"/>"],
+  "object": ["object", "<path class=\"at\" d=\"M4 8.500 12 4.500l8 4v8l-8 4-8-4z\"/><path d=\"M4 8.500 12 4.500l8 4v8l-8 4-8-4z\"/><path class=\"a\" d=\"M4 8.500l8 4 8-4M12 12.500v8\"/>"],
   "zero-level": ["layer", "<path d=\"M3 17.5h18\"/><path class=\"at\" d=\"M7 8h10l-5 9.5z\"/><path class=\"a\" d=\"M7 8h10l-5 9.5z\"/>"],
 }
 /** Fruehere Namen (StromIcon150, v7-Sprite) auf das neue Set. */

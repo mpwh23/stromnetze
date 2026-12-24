@@ -17,12 +17,18 @@ export type Rueckruf = {
   schnitte: (s: Schnitt[]) => void
   setzen: (t: Treffer) => void
   gehen: (an: boolean) => void
+  kontext?: (t: Treffer | null, x: number, y: number) => void
+  marke?: (guid: string) => void
 }
+/** Vollstaendige Kameralage: Blickpunkt, Drehung, sichtbare Hoehe am Blickpunkt (m), Oeffnungswinkel, Raum davor (m, davor abgeschnitten) */
+export type Pose = { m: THREE.Vector3; q: THREE.Quaternion; h: number; fov: number; vor: number; rand: number }
+export type Fahrt = { von: Pose; bis: Pose; dauer: number; wuchs: [number, number]; blende: [number, number]; geschoss: string | null; fertig: () => void }
 type Teil = { k: Koerper; netz: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>; kanten: THREE.LineSegments<THREE.EdgesGeometry, THREE.LineBasicMaterial>; mitte: THREE.Vector3; box: THREE.Box3 }
 
 const V = (p: ArrayLike<number>) => new THREE.Vector3(p[0], p[1], p[2])
 const A = (v: THREE.Vector3): Punkt3 => [v.x, v.y, v.z]
 const WAHL = new THREE.Color('#f97316')
+const glatt = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 export const ANSICHT: Record<string, Punkt3> = { oben: [0, 0, 1], unten: [0, 0, -1], nord: [0, -1, 0], sued: [0, 1, 0], ost: [-1, 0, 0], west: [1, 0, 0], iso: [-0.8, 1, 0.75], iso2: [0.8, -1, 0.75] }
 
 export class Szene {
@@ -40,7 +46,7 @@ export class Szene {
   private griffe = new THREE.Group()
   private marke: THREE.Mesh
   private schilder: HTMLDivElement
-  private etiketten: { el: HTMLDivElement; ort: THREE.Vector3; art: 'raum' | 'mass'; guid?: string }[] = []
+  private etiketten: { el: HTMLDivElement; ort: THREE.Vector3; art: 'raum' | 'mass' | 'punkt'; guid?: string }[] = []
   private bild = 0
   private ende = false
   private flug: { t0: number; dauer: number; von: THREE.Vector3; bis: THREE.Vector3; zv: THREE.Vector3; zb: THREE.Vector3; zoomV: number; zoomB: number } | null = null
@@ -62,7 +68,18 @@ export class Szene {
   private geht: { tasten: Set<string>; yaw: number; pitch: number; t: number; boden: number } | null = null
   private beob: ResizeObserver
   private box = new THREE.Box3()
-  onKamera: ((q: THREE.Quaternion) => void) | null = null
+  onKamera: ((q: THREE.Quaternion, p: THREE.Vector3) => void) | null = null
+  private fahrt: (Fahrt & { t0: number }) | null = null
+  private wuchs = 1
+  private blende = 1
+  private nurGeschoss: string | null = null
+  private okff = new Map<string, number>()
+  private marken: { guid: string; ort: Punkt3; text: string; art: string }[] = []
+  private rechts: { x: number; y: number } | null = null
+  private nord: [number, number] = [0, -1]
+  private rand = 0      // Breite des Baums links, das Bild rueckt um die Haelfte nach rechts
+  private randAnteil = 1
+  private gesehen = false
 
   constructor(private halter: HTMLElement, private cb: Rueckruf) {
     this.r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' })
@@ -77,7 +94,7 @@ export class Szene {
     this.o.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN }
     this.o.addEventListener('change', this.neu)
     const c = this.r.domElement
-    c.addEventListener('pointerdown', this.runter, true); c.addEventListener('pointermove', this.bewegt); c.addEventListener('pointerup', this.hoch); c.addEventListener('dblclick', this.doppelt); c.addEventListener('pointerleave', this.weg); c.addEventListener('contextmenu', (e) => e.preventDefault())
+    c.addEventListener('pointerdown', this.runter, true); c.addEventListener('pointermove', this.bewegt); c.addEventListener('pointerup', this.hoch); c.addEventListener('dblclick', this.doppelt); c.addEventListener('pointerleave', this.weg); c.addEventListener('contextmenu', (e) => { e.preventDefault(); const d = this.rechts; this.rechts = null; if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5 && !this.geht && this.werkzeug === 'auswahl') this.cb.kontext?.(this.treffer(this.strahl(e)), e.clientX, e.clientY) })
     window.addEventListener('keydown', this.taste); window.addEventListener('keyup', this.tasteHoch)
     this.beob = new ResizeObserver(this.groesse); this.beob.observe(halter); this.groesse()
   }
@@ -89,12 +106,15 @@ export class Szene {
   private leeren(g: THREE.Group) { g.traverse((o) => { const q = o as THREE.Mesh; q.geometry?.dispose(); const mt = q.material; if (Array.isArray(mt)) mt.forEach((x) => x.dispose()); else mt?.dispose() }); g.clear() }
   private groesse = () => {
     const b = Math.max(this.halter.clientWidth, 10); const h = Math.max(this.halter.clientHeight, 10); this.r.setSize(b, h, false)
-    this.persp.aspect = b / h; this.persp.updateProjectionMatrix(); const s = (this.orth.top - this.orth.bottom) / 2; this.orth.left = -s * b / h; this.orth.right = s * b / h; this.orth.updateProjectionMatrix(); this.neu()
+    this.persp.aspect = b / h; this.persp.updateProjectionMatrix(); const s = (this.orth.top - this.orth.bottom) / 2; this.orth.left = -s * b / h; this.orth.right = s * b / h; this.orth.updateProjectionMatrix(); this.schub(); this.neu()
   }
+  private schub() { const b = Math.max(this.halter.clientWidth, 10); const h = Math.max(this.halter.clientHeight, 10); const x = -this.rand / 2 * this.randAnteil; for (const k of [this.persp, this.orth]) { if (Math.abs(x) < 0.5) k.clearViewOffset(); else k.setViewOffset(b, h, x, 0, b, h) } }
+  setzeRand(px: number) { if (this.rand === px) return; this.rand = px; this.schub(); this.neu() }
+  private breitenanteil() { const b = Math.max(this.halter.clientWidth, 10); return Math.max(1 - this.rand / b, 0.35) }
 
   // ---- Modell
   laden(a: Sicht) {
-    const alt = new Set(this.teile.keys()); this.raeume = a.raeume
+    const alt = new Set(this.teile.keys()); this.raeume = a.raeume; this.okff = new Map(a.geschosse.map((g) => [g.name, g.okff])); this.nord = a.nord
     for (const k of a.koerper) {
       const v = this.teile.get(k.guid)
       if (v && v.k.v.length === k.v.length && v.k.v.every((x, i) => x === k.v[i])) { v.k = k; alt.delete(k.guid); continue }   // unveraendert: Netz behalten
@@ -121,18 +141,21 @@ export class Szene {
     this.sichtbar = p.sichtbar; this.versatz = p.versatz; this.darst = p.darstellung; this.farbe = p.farbe; this.zeigen = { ...this.zeigen, raumnamen: p.raumnamen, deckel: p.deckel, fang: p.fang }; this.zeichnen()
   }
   setzeAuswahl(g: string[]) { this.wahl = new Set(g); this.zeichnen(false) }
+  /** Hoehe des Bauteils (Wandwachstum beim Flug) und Abstand der Geschosse */
+  private stellen(t: Teil) { const v = this.versatz(t.k.geschoss); const w = this.wuchs; if (w >= 1) { if (t.netz.scale.z !== 1) t.netz.scale.z = 1; t.netz.position.z = v; return } const b = this.okff.get(t.k.geschoss ?? '') ?? 0; t.netz.scale.z = Math.max(w, 0.004); t.netz.position.z = b * (1 - t.netz.scale.z) + v * w }
   private anstrich(t: Teil) {
     const w = this.wahl.has(t.k.guid); const u = this.unter === t.k.guid; const mt = t.netz.material; const raum = t.k.klasse === 'IfcSpace'; const f = this.farbe(t.k)
     mt.color.set(this.darst === 'weiss' && !f ? '#f4f5f7' : f ?? new THREE.Color().setRGB(t.k.farbe[0], t.k.farbe[1], t.k.farbe[2], THREE.SRGBColorSpace))
     let d = 1 - t.k.farbe[3]; if (raum) d = 0.22; else if (this.darst === 'transparent') d = t.k.einbau ? 0.95 : 0.16; else if (this.darst === 'draht') d = 0.02; else if (t.k.klasse === 'IfcRoof' || t.k.klasse === 'IfcCovering') d = 1
     if (w) { mt.color.lerp(WAHL, 0.75); d = Math.max(d, 0.55) }
+    if (this.nurGeschoss !== null && (t.k.geschoss !== this.nurGeschoss || t.k.klasse === 'IfcRoof')) { d *= this.blende; t.netz.visible = this.blende > 0.02 && this.sichtbar(t.k) }
     mt.emissive.set(w ? '#7c2d12' : u ? '#334155' : '#000000'); mt.emissiveIntensity = w ? 0.35 : u ? 0.45 : 0
     mt.opacity = d; const tr = d < 0.99; if (mt.transparent !== tr) { mt.transparent = tr; mt.needsUpdate = true } mt.depthWrite = d > 0.5
-    t.kanten.visible = this.darst !== 'flaechen' || w; t.kanten.material.color.set(w ? '#c2410c' : '#334155'); t.kanten.material.opacity = w ? 1 : this.darst === 'draht' ? 0.8 : raum ? 0.25 : 0.55
+    t.kanten.visible = this.darst !== 'flaechen' || w; t.kanten.material.color.set(w ? '#c2410c' : '#334155'); t.kanten.material.opacity = (w ? 1 : this.darst === 'draht' ? 0.8 : raum ? 0.25 : 0.55) * (this.nurGeschoss !== null && t.k.geschoss !== this.nurGeschoss ? this.blende : 1)
     t.netz.renderOrder = tr ? 2 : 0
   }
   private zeichnen(allesNeu = true) {
-    for (const t of this.teile.values()) { t.netz.visible = this.sichtbar(t.k); t.netz.position.z = this.versatz(t.k.geschoss); this.anstrich(t) }
+    for (const t of this.teile.values()) { t.netz.visible = this.sichtbar(t.k); this.stellen(t); this.anstrich(t) }
     if (allesNeu) this.raumnamen()
     this.schnittdeckel(); this.neu()
   }
@@ -141,6 +164,7 @@ export class Szene {
   neu = () => { if (!this.bild && !this.ende) this.bild = requestAnimationFrame(this.malen) }
   private malen = (t: number) => {
     this.bild = 0; if (this.ende) return
+    if (this.fahrt) this.fahren(t)
     if (this.flug) {
       const f = this.flug; const q = Math.min((t - f.t0) / f.dauer, 1); const e = q < 0.5 ? 2 * q * q : 1 - (-2 * q + 2) ** 2 / 2
       // Abstand und Richtung getrennt, damit der Flug nicht durch das Haus geht
@@ -152,28 +176,74 @@ export class Szene {
     if (this.geht) this.schritt(t)
     this.stirn.position.copy(this.kam.position); this.stirn.target.position.copy(this.o.target); if (this.geht) this.stirn.target.position.copy(this.kam.position).add(this.kam.getWorldDirection(new THREE.Vector3())); this.stirn.target.updateMatrixWorld()
     for (const g of this.griffe.children) if (g.userData.griff) g.scale.setScalar(this.pixelmass(g.position) * 62)
-    this.r.render(this.s, this.kam); this.etikettenSetzen(); this.onKamera?.(this.kam.quaternion)
+    this.r.render(this.s, this.kam); this.etikettenSetzen(); this.onKamera?.(this.kam.quaternion, this.kam.position)
   }
 
+  // ---- STROM184_KAMERAFLUG: Blueprint <-> Wanddetail <-> 3D. Zeiten wie bisher: Kamera ease-out, Wandhoehe ease-in-out
+  poseJetzt(): Pose {
+    const d = Math.max(this.kam.position.distanceTo(this.o.target), 0.05); const h = this.kam === this.orth ? (this.orth.top - this.orth.bottom) / this.orth.zoom : 2 * d * Math.tan(this.persp.fov * Math.PI / 360)
+    return { m: this.o.target.clone(), q: this.kam.quaternion.clone(), h, fov: this.kam === this.orth ? 3 : this.persp.fov, vor: 60, rand: 1 }
+  }
+  /** Senkrechte Draufsicht; oben = Richtung im Modell, die im Bild nach oben zeigt */
+  poseOben(x: number, y: number, z: number, hoehe: number, dreh: number): Pose { const oben = new THREE.Vector3(Math.sin(dreh), Math.cos(dreh), 0); return { m: new THREE.Vector3(x, y, z), q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(oben.clone().cross(new THREE.Vector3(0, 0, 1)), oben, new THREE.Vector3(0, 0, 1))), h: hoehe, fov: 3, vor: 60, rand: 0 } }
+  /** Frontal auf eine Wand; n zeigt in die Wand */
+  poseWand(p: Punkt3, n: [number, number], hoehe: number, tiefe: number): Pose { const z = new THREE.Vector3(-n[0], -n[1], 0); const o = new THREE.Vector3(0, 0, 1); return { m: V(p), q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(o.clone().cross(z), o, z)), h: hoehe, fov: 3, vor: tiefe, rand: 0 } }
+  /** Gemerkte oder schraege Gesamtansicht */
+  poseHaus(k: Kamera | null): Pose {
+    if (k) { const m = V(k.z); const p = V(k.p); const d = p.distanceTo(m); return { m, q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(p, m, new THREE.Vector3(0, 0, 1))), h: k.ortho ? (this.orth.top - this.orth.bottom) / k.zoom : 2 * d * Math.tan(25 * Math.PI / 180), fov: 50, vor: 60, rand: 1 } }
+    const b = this.box; const m = b.getCenter(new THREE.Vector3()); const r = this.richtung('iso').normalize(); const d = this.abstand50(b); return { m, q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(m.clone().add(r), m, new THREE.Vector3(0, 0, 1))), h: 2 * d * Math.tan(25 * Math.PI / 180), fov: 50, vor: 60, rand: 1 }
+  }
+  private abstand50(b: THREE.Box3) { const r = Math.max(b.getSize(new THREE.Vector3()).length() / 2, 0.6); return r / Math.sin(Math.min(25 * Math.PI / 180, Math.atan(Math.tan(25 * Math.PI / 180) * this.persp.aspect * this.breitenanteil()))) }
+  setzePose(p: Pose) {
+    if (this.kam !== this.persp) { this.kam = this.persp; this.o.object = this.persp }
+    const d = p.h / 2 / Math.tan(p.fov * Math.PI / 360); this.persp.fov = p.fov; this.persp.quaternion.copy(p.q); this.persp.position.copy(p.m).add(new THREE.Vector3(0, 0, d).applyQuaternion(p.q)); this.persp.near = Math.max(0.05, d - p.vor); this.persp.far = d + 220; if (this.randAnteil !== p.rand) { this.randAnteil = p.rand; this.schub() } this.persp.updateProjectionMatrix(); this.persp.updateMatrixWorld(); this.o.target.copy(p.m)
+  }
+  /** Zustand ohne Bewegung zeigen: flacher Grundriss oder volles Haus */
+  stelle(p: Pose, wuchs: number, blende: number, geschoss: string | null) { this.gehenEnde(); this.flug = null; this.fahrt = null; this.o.enabled = false; this.wuchs = wuchs; this.blende = blende; this.nurGeschoss = geschoss; this.setzePose(p); this.zeichnen(false); this.malen(performance.now()) }
+  fahre(f: Fahrt) { this.gehenEnde(); this.flug = null; this.o.enabled = false; this.nurGeschoss = f.geschoss; this.fahrt = { ...f, t0: performance.now() }; if (f.dauer <= 0) this.fahrtEnde(); else this.neu() }
+  faehrt() { return this.fahrt !== null }
+  private zustand(f: Fahrt, k: number, w: number) {
+    const a = f.von; const b = f.bis; const H = Math.exp(THREE.MathUtils.lerp(Math.log(a.h), Math.log(b.h), k)); const V1 = Math.exp(THREE.MathUtils.lerp(Math.log(a.vor), Math.log(b.vor), k)); const fov = Math.exp(THREE.MathUtils.lerp(Math.log(a.fov), Math.log(b.fov), k))
+    this.setzePose({ m: a.m.clone().lerp(b.m, k), q: a.q.clone().slerp(b.q, k), h: H, fov, vor: V1, rand: THREE.MathUtils.lerp(a.rand, b.rand, k) }); const wu = THREE.MathUtils.lerp(f.wuchs[0], f.wuchs[1], w); const bl = THREE.MathUtils.lerp(f.blende[0], f.blende[1], w)
+    if (Math.abs(wu - this.wuchs) > 1e-4 || Math.abs(bl - this.blende) > 1e-3) { const an = Math.abs(bl - this.blende) > 1e-3; this.wuchs = wu; this.blende = bl; for (const t of this.teile.values()) { this.stellen(t); if (an) this.anstrich(t) } }
+  }
+  private fahren(jetzt: number) { const f = this.fahrt!; const t = Math.min(Math.max((jetzt - f.t0) / f.dauer, 0), 1); if (t >= 1) { this.fahrtEnde(); return } const vor = f.wuchs[1] >= f.wuchs[0]; this.zustand(f, vor ? 1 - (1 - t) ** 3 : t ** 3, vor ? glatt(t) : 1 - glatt(1 - t)); this.neu() }
+  /** Sprung ans Ende, auch bei Klick waehrend des Flugs */
+  fahrtEnde() { const f = this.fahrt; if (!f) return; this.fahrt = null; this.wuchs = f.wuchs[1]; this.blende = f.blende[1]; this.setzePose(f.bis); this.zeichnen(false); f.fertig(); this.neu() }
+  /** Freie Bedienung wieder einschalten */
+  frei(k?: Kamera | null) { this.randAnteil = 1; this.schub(); this.wuchs = 1; this.blende = 1; this.nurGeschoss = null; this.persp.near = 0.05; this.persp.far = 400; if (k) { this.o.target.copy(V(k.z)); this.persp.position.copy(V(k.p)) } else if (this.persp.fov < 45 || !this.gesehen) { const p = this.poseHaus(null); this.setzePose(p) } this.persp.fov = 50; this.persp.near = 0.05; this.persp.far = 400; this.persp.updateProjectionMatrix(); this.gesehen = true; this.o.enabled = true; this.o.object = this.kam; this.o.update(); this.zeichnen(); }
+  bereit() { return this.teile.size > 0 }
+  rect() { return this.r.domElement.getBoundingClientRect() }
+
   // ---- Kamera
+  /** Blickrichtung einer Standardansicht; Sueden ist die Seite gegenueber der Nordrichtung */
+  private richtung(name: string): THREE.Vector3 { const s: [number, number] = [-this.nord[0], -this.nord[1]]; const q: [number, number] = [-s[1], s[0]]; if (name === 'iso') return new THREE.Vector3(s[0] + 0.8 * q[0], s[1] + 0.8 * q[1], 0.75); if (name === 'iso2') return new THREE.Vector3(-s[0] - 0.8 * q[0], -s[1] - 0.8 * q[1], 0.75); return V(ANSICHT[name] ?? ANSICHT.iso) }
   private flieg(p: THREE.Vector3, z: THREE.Vector3, zoom = this.orth.zoom) {
+    this.gesehen = true
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { this.kam.position.copy(p); this.o.target.copy(z); this.orth.zoom = zoom; this.orth.updateProjectionMatrix(); this.o.update(); this.neu(); return }
     this.flug = { t0: performance.now(), dauer: 420, von: this.kam.position.clone(), bis: p, zv: this.o.target.clone(), zb: z, zoomV: this.orth.zoom, zoomB: zoom }; this.neu()
   }
-  private abstand(b: THREE.Box3) { const r = Math.max(b.getSize(new THREE.Vector3()).length() / 2, 0.6); return r / Math.sin(Math.min(this.persp.fov * Math.PI / 360, Math.atan(Math.tan(this.persp.fov * Math.PI / 360) * this.persp.aspect))) }
+  private abstand(b: THREE.Box3) { const r = Math.max(b.getSize(new THREE.Vector3()).length() / 2, 0.6); return r / Math.sin(Math.min(this.persp.fov * Math.PI / 360, Math.atan(Math.tan(this.persp.fov * Math.PI / 360) * this.persp.aspect * this.breitenanteil()))) }
   private zoomFuer(b: THREE.Box3, richtung?: THREE.Vector3) {
     const g = b.getSize(new THREE.Vector3()); let h = g.length(); let w = h
     if (richtung) { const r = richtung.clone().normalize(); if (Math.abs(r.z) > 0.99) { w = g.x; h = g.y } else if (Math.abs(r.z) < 0.01) { h = g.z; w = Math.abs(r.y) > 0.9 ? g.x : Math.abs(r.x) > 0.9 ? g.y : w } }
-    const H = this.orth.top - this.orth.bottom; const B = this.orth.right - this.orth.left; return Math.min(H / Math.max(h, 0.5), B / Math.max(w, 0.5)) * 0.9
+    const H = this.orth.top - this.orth.bottom; const B = (this.orth.right - this.orth.left) * this.breitenanteil(); return Math.min(H / Math.max(h, 0.5), B / Math.max(w, 0.5)) * 0.9
   }
   ansicht(name: string) {
-    this.gehenEnde(); const b = this.grenzen(); const z = b.getCenter(new THREE.Vector3()); const r = V(ANSICHT[name] ?? ANSICHT.iso).normalize()
+    this.gehenEnde(); const b = this.grenzen(); const z = b.getCenter(new THREE.Vector3()); const r = this.richtung(name).normalize()
     // von oben: Sueden (Garten) oben im Bild wie in den Plaenen
     const q = r.clone(); if (Math.abs(q.z) > 0.99) q.y -= 1e-4 * Math.sign(q.z); this.flieg(z.clone().addScaledVector(q.normalize(), this.abstand(b)), z, this.zoomFuer(b, r))
   }
   einpassen(guids?: string[]) {
     this.gehenEnde(); const b = this.grenzen(guids?.length ? guids : undefined); const z = b.getCenter(new THREE.Vector3()); const r = this.kam.position.clone().sub(this.o.target).normalize()
     const d = guids?.length ? Math.max(this.abstand(b) * 1.6, 4) : this.abstand(b); this.flieg(z.clone().addScaledVector(r, d), z, guids?.length ? Math.min(this.zoomFuer(b) * 0.6, 20) : this.zoomFuer(b, r))
+  }
+  /** Liegt etwas zwischen der kuenftigen Kamera und dem Ziel? Dann hilft nur die durchsichtige Darstellung. */
+  verdeckt(guids: string[], punkt?: Punkt3): boolean {
+    const b = this.grenzen(guids.length ? guids : undefined); const z = punkt ? V(punkt) : b.getCenter(new THREE.Vector3()); const r = this.kam.position.clone().sub(this.o.target).normalize(); const d = guids.length ? Math.max(this.abstand(b) * 1.6, 4) : 6
+    const c = new THREE.Raycaster(z.clone().addScaledVector(r, d), r.clone().negate(), 0, d); const o: THREE.Object3D[] = []; for (const t of this.teile.values()) if (t.netz.visible && t.k.klasse !== 'IfcSpace') o.push(t.netz)
+    for (const h of c.intersectObjects(o, false)) { if (this.ebenen.some((p) => p.distanceToPoint(h.point) < -1e-4)) continue; if (guids.includes(h.object.userData.guid as string)) return false; if (h.distance < d - 0.12) return true }
+    return false
   }
   orthogonal(an: boolean) {
     const neu = an ? this.orth : this.persp; if (neu === this.kam) return
@@ -240,12 +310,15 @@ export class Szene {
     return ecke ? { p: ecke, art: 'ecke' } : kante ? { p: kante, art: 'kante' } : { p, art: 'flaeche' }
   }
   private runter = (e: PointerEvent) => {
+    if (this.fahrt) { this.fahrtEnde(); return }
+    if (e.button === 2) this.rechts = { x: e.clientX, y: e.clientY }
     this.flug = null; this.r.domElement.focus({ preventScroll: true }); let griff: Schnitt | null = null; let start = 0
     if (e.button === 0 && this.griffe.children.length) {
       const h = this.strahl(e).intersectObjects(this.griffe.children.filter((q) => q.userData.griff), false)[0]
       if (h) { griff = this.schnitte.find((q) => q.id === h.object.userData.griff) ?? null; if (griff) { start = this.aufAchse(e, griff) - griff.pos; this.o.enabled = false; this.r.domElement.setPointerCapture(e.pointerId); e.stopImmediatePropagation() } }
     }
     this.drueck = { x: e.clientX, y: e.clientY, t: performance.now(), griff, start }
+    window.clearTimeout(this.lang); if (e.pointerType === 'touch' && e.isPrimary && !griff && !this.geht && this.werkzeug === 'auswahl') this.lang = window.setTimeout(() => { const d = this.drueck; if (!d) return; this.drueck = null; this.cb.kontext?.(this.treffer(this.strahl({ clientX: d.x, clientY: d.y })), d.x, d.y) }, 550)
     if (this.geht) this.r.domElement.setPointerCapture(e.pointerId)
   }
   /** Lage des Zeigers entlang der Schnittnormalen */
@@ -253,8 +326,9 @@ export class Szene {
     const r = this.strahl(e).ray; const n = V(s.n); const o = this.griffort(s).addScaledVector(n, -s.pos); const w = r.origin.clone().sub(o); const b = r.direction.dot(n); const d = 1 - b * b
     return d < 1e-3 ? s.pos : (w.dot(n) - b * w.dot(r.direction)) / d
   }
+  private lang = 0
   private bewegt = (e: PointerEvent) => {
-    const d = this.drueck
+    const d = this.drueck; if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) window.clearTimeout(this.lang)
     if (d?.griff) { const p = this.aufAchse(e, d.griff) - d.start; d.griff.pos = Math.round(p * 200) / 200; this.schnitteSetzen(this.schnitte); this.cb.schnitte(this.schnitte.map((q) => ({ ...q }))); return }
     if (d && this.geht) { this.geht.yaw -= (e.clientX - d.x) * 0.0045; this.geht.pitch = THREE.MathUtils.clamp(this.geht.pitch - (e.clientY - d.y) * 0.0045, -1.4, 1.4); if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 0) { d.x = e.clientX; d.y = e.clientY; d.t = 0 } this.blick(); this.neu(); return }
     if (d || e.pointerType === 'touch') return
@@ -265,7 +339,7 @@ export class Szene {
   private weg = () => { if (this.marke.visible || this.unter) { this.marke.visible = false; const q = this.unter ? this.teile.get(this.unter) : null; this.unter = null; if (q) this.anstrich(q); this.neu() } }
   private pixelmass(p: THREE.Vector3) { return this.kam === this.orth ? (this.orth.top - this.orth.bottom) / this.orth.zoom / this.r.domElement.clientHeight : 2 * this.kam.position.distanceTo(p) * Math.tan(this.persp.fov * Math.PI / 360) / this.r.domElement.clientHeight }
   private hoch = (e: PointerEvent) => {
-    const d = this.drueck; this.drueck = null; if (!d) return
+    window.clearTimeout(this.lang); const d = this.drueck; this.drueck = null; if (!d) return
     if (d.griff) { this.o.enabled = true; return }
     if (e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5 || (this.geht && d.t === 0) || performance.now() - d.t > 700) return
     const t = this.treffer(this.strahl(e))
@@ -325,10 +399,15 @@ export class Szene {
     this.etiketten = this.etiketten.filter((e) => { if (e.art === 'raum') e.el.remove(); return e.art !== 'raum' }); if (!this.zeigen.raumnamen) return
     for (const r of this.raeume) { const t = this.teile.get(r.guid); if (!t || !this.sichtbar({ ...t.k, klasse: 'Raumname' })) continue; const c = this.mittelpunkt(r); this.etikett(`${r.code} ${r.name} · ${m2(r.flaeche, 2)} m²`, [c[0], c[1], r.z0 + 1.1 + this.versatz(r.geschoss)], 'raum', r.guid) }
   }
+  setzeMarken(m: { guid: string; ort: Punkt3; text: string; art: string }[]) {
+    this.marken = m; this.etiketten = this.etiketten.filter((e) => { if (e.art === 'punkt') e.el.remove(); return e.art !== 'punkt' })
+    for (const p of this.marken) { const el = document.createElement('div'); el.className = 'ifc-nadel'; el.title = p.text; el.textContent = '!'; el.addEventListener('click', () => this.cb.marke?.(p.guid)); this.schilder.appendChild(el); this.etiketten.push({ el, ort: V(p.ort), art: 'punkt', guid: p.guid }) }
+    this.neu()
+  }
   private mittelpunkt(r: Raum): [number, number] { let f = 0; let x = 0; let y = 0; const u = r.umriss; for (let i = 0; i < u.length; i += 1) { const a = u[i]; const b = u[(i + 1) % u.length]; const c = a[0] * b[1] - b[0] * a[1]; f += c; x += (a[0] + b[0]) * c; y += (a[1] + b[1]) * c } return [x / (3 * f), y / (3 * f)] }
   private etikettenSetzen() {
     const b = this.halter.clientWidth; const h = this.halter.clientHeight; const p = new THREE.Vector3()
-    for (const e of this.etiketten) { p.copy(e.ort).project(this.kam); const aus = p.z > 1 || p.z < -1 || Math.abs(p.x) > 1.05 || Math.abs(p.y) > 1.05 || (e.art === 'raum' && this.ebenen.some((q) => q.distanceToPoint(e.ort) < -0.6)); e.el.style.display = aus ? 'none' : ''; if (!aus) e.el.style.transform = `translate(-50%,-50%) translate(${((p.x + 1) / 2 * b).toFixed(1)}px,${((1 - p.y) / 2 * h).toFixed(1)}px)` }
+    for (const e of this.etiketten) { p.copy(e.ort).project(this.kam); const aus = p.z > 1 || p.z < -1 || Math.abs(p.x) > 1.05 || Math.abs(p.y) > 1.05 || (e.art === 'raum' && this.ebenen.some((q) => q.distanceToPoint(e.ort) < -0.6)); e.el.style.display = aus || this.fahrt || this.nurGeschoss !== null ? 'none' : ''; if (!aus) e.el.style.transform = `translate(-50%,-50%) translate(${((p.x + 1) / 2 * b).toFixed(1)}px,${((1 - p.y) / 2 * h).toFixed(1)}px)` }
   }
 
   // ---- Schnittebenen: sichtbar bleibt n·p <= pos

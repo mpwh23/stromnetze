@@ -13,8 +13,12 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 api = ifcopenshell.api.run
+def stock_von(e):
+    """Geschoss eines Bauteils; Moebel anderer Programme stehen oft in einem Raum statt im Geschoss"""
+    c = U.get_container(e)
+    while c is not None and c.is_a('IfcSpace'): c = U.get_aggregate(c)
+    return c
 TOL = 0.04            # so weit darf eine Raumkante vor der Wand liegen (Putz, Messfehler)
-RICHT = {'N': (0, -1), 'S': (0, 1), 'O': (-1, 0), 'W': (1, 0)}
 SEITE = {'N': 'Nord', 'S': 'Süd', 'O': 'Ost', 'W': 'West'}
 WANDART = {'massiv': ('Kalksandstein', 'Mauerwerk'), 'leichtbau': ('Leichtbau', 'Leichtbau'), 'holz': ('Holz', 'Holz')}
 def _fehler(*a, **k):
@@ -100,18 +104,19 @@ class Bau:
     def _veraendert(s, *el):
         for e in el:
             g = e if isinstance(e, str) else e.GlobalId
-            for c in ('_formen', '_vn', '_wn', '_um'):
-                if hasattr(s, c): getattr(s, c).pop(g, None)
+            for c in ('_formen', '_vn', '_wn', '_um', '_gr'):
+                if hasattr(s, c): getattr(s, c).pop(g, None); getattr(s, c).pop(g + '/s', None)
         s._raeume = None; s._sicht = None
     def _stock(s, e):
-        c = U.get_container(e) or U.get_aggregate(e)
+        c = stock_von(e) or U.get_aggregate(e)
         if not c or not c.is_a('IfcBuildingStorey'): raise _fehler(f'{e.Name} gehört zu keinem Geschoss')
         return c
     def _stockraeume(s, st): return [r for r in s.raeume.values() if r['geschoss'] == st.Name]
-    def _bauteile(s, st, klassen): return [e for k in klassen for e in s.f.by_type(k) if e.Representation and getattr(U.get_container(e), 'Name', None) == st.Name]
+    def _bauteile(s, st, klassen): return [e for k in klassen for e in s.f.by_type(k) if e.Representation and getattr(stock_von(e), 'Name', None) == st.Name]
 
     def _decke(s, st):
         """Hoehenverlauf der Decke ueber y, wenn das Geschoss Dachschraegen hat, sonst None"""
+        if s._daecher(st): return None                                       # selbst gezeichnetes Dach: _kappen schneidet
         pkt = {}; schraeg = False
         for r in s._stockraeume(st):
             v, f = s.netz(r['ifc']); t = v[f]; n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); L = np.linalg.norm(n, axis=1); ob = (L > 1e-9) & (n[:, 2] > 0.05 * L)
@@ -125,7 +130,7 @@ class Bau:
         f = s.f; okff = float(st.Elevation); D = lambda *x: f.createIfcDirection(tuple(float(q) for q in x)); aus = []
         def profil(pts): c = [f.createIfcCartesianPoint((round(float(a), 5), round(float(b), 5))) for a, b in pts]; return f.createIfcArbitraryClosedProfileDef('AREA', None, f.createIfcPolyline(c + [c[0]]))
         H = s._decke(st); r = _ring(poly)
-        if H is None: return [f.createIfcExtrudedAreaSolid(profil(r), f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0., 0., float(z0 - okff))), None, None), D(0, 0, 1), float(hoehe))]
+        if H is None: return s._kappen(st, poly, [f.createIfcExtrudedAreaSolid(profil(r), f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0., 0., float(z0 - okff))), None, None), D(0, 0, 1), float(hoehe))])
         ys, hs = H; xs = sorted({round(p[0], 5) for p in r})
         for x0, x1 in zip(xs, xs[1:]):
             if x1 - x0 < 1e-4: continue
@@ -151,8 +156,8 @@ class Bau:
                 for y in f.get_inverse(i):
                     if y.is_a('IfcStyledItem') and y.Styles: stil = y.Styles
         alt = list(e.Representation.Representations[0].Items) if e.Representation else []
-        if e.Representation: rep = e.Representation.Representations[0]; rep.Items = soll
-        else: e.Representation = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(s._body(), 'Body', 'SweptSolid', soll)])
+        if e.Representation: rep = e.Representation.Representations[0]; rep.Items = soll; rep.RepresentationType = 'Clipping' if soll[0].is_a('IfcBooleanResult') else 'SweptSolid'
+        else: e.Representation = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(s._body(), 'Body', 'Clipping' if soll[0].is_a('IfcBooleanResult') else 'SweptSolid', soll)])
         for i in soll:
             if stil: f.createIfcStyledItem(i, stil, None)
         for i in alt:
@@ -169,10 +174,15 @@ class Bau:
     def _aussen(s, w, p, st, alle=None):
         """Welche Seiten liegen am Gebaeuderand?"""
         B = [s._umriss(x)[0].bounds for x in (s._bauteile(st, ['IfcWall']) if alle is None else alle)]; b = [min(q[0] for q in B), min(q[1] for q in B), max(q[2] for q in B), max(q[3] for q in B)]; q = p.bounds
-        return {k for k, i in (('O', 0), ('N', 1), ('W', 2), ('S', 3)) if abs(b[i] - q[i]) < 0.12}
+        nach = {(-1, 0): 0, (0, -1): 1, (1, 0): 2, (0, 1): 3}; R = s.richt
+        return {k for k in 'NOSW' for i in [nach[tuple(int(x) for x in R[k])]] if abs(b[i] - q[i]) < 0.12}
+    def _quer(s, la):
+        """Himmelsrichtungen quer zu einer Wand, die entlang x (0) oder y (1) laeuft"""
+        return {k for k in 'NOSW' if s.richt[k][1 - la]}
     def _innen(s, w, p, st, tat):
         n = (w.Name or '').lower()
-        if n.startswith(('fassade', 'haustrennwand', 'kniestock')) or s._aussen(w, p, st) & ({'N', 'S'} if p.bounds[2] - p.bounds[0] > p.bounds[3] - p.bounds[1] else {'O', 'W'}): raise _fehler(f'„{w.Name}“ ist eine Außenwand und lässt sich nicht {tat}. An ihr hängen Decken und Dach.')
+        if s.auto(st): return
+        if n.startswith(('fassade', 'haustrennwand', 'kniestock')) or s._aussen(w, p, st) & s._quer(s._laengs(p)): raise _fehler(f'„{w.Name}“ ist eine Außenwand und lässt sich nicht {tat}. An ihr hängen Decken und Dach.')
     def _laengs(s, p): x0, y0, x1, y1 = p.bounds; return 0 if x1 - x0 >= y1 - y0 else 1        # Achse, in der die Wand laeuft
     def _flaechen(s, p, ax, richtung):
         """Kanten des Wandgrundrisses, die in +ax/-ax zeigen: [(Lage, von, bis)]"""
@@ -183,10 +193,9 @@ class Bau:
 
     # ---- Einbauten und Leitungen mitnehmen
     def _einbauten_bei(s, st):
-        from ifc_kern import PSET
         codes = {r['code'] for r in s._stockraeume(st)}; aus = []
         for e in s.f.by_type('IfcElement'):
-            p = U.get_psets(e, psets_only=True).get(PSET)
+            p = U.get_psets(e, psets_only=True).get(s.PSET)
             if p and p.get('Raum') in codes: aus.append((e, p))
         return aus
     def _mitnehmen(s, eb, ax, flaechen, d):
@@ -204,9 +213,9 @@ class Bau:
                             if an(c): c[ax] += d; q.Coordinates = tuple(c); s._veraendert(e)
     def _nachfuehren(s, eb):
         """Raum, Wandkuerzel und Abstand der Einbauten nach dem Umbau neu bestimmen"""
-        from ifc_kern import PSET, _r
+        from ifc_kern import _r
         for e, p in eb:
-            o = PL.get_local_placement(e.ObjectPlacement)[:3, 3]; st = U.get_container(e); ra = s._stockraeume(st)
+            o = PL.get_local_placement(e.ObjectPlacement)[:3, 3]; st = stock_von(e); ra = s._stockraeume(st)
             if 'Abstand_links' in p:
                 R = PL.get_local_placement(e.ObjectPlacement)[:3, 1]; best = None
                 for r in ra:
@@ -215,33 +224,33 @@ class Bau:
                         t = np.array(w['rechts']) - np.array(w['links']); t = t / w['laenge']; q = o[:2] - np.array(w['links']); l = float(q @ t); ab = abs(float(q @ np.array(w['normale'])))
                         if -0.02 <= l <= w['laenge'] + 0.02 and ab < TOL + 0.02 and (best is None or ab < best[0]): best = (ab, r, w, min(max(l, 0), w['laenge']))
                 if not best: raise _fehler(f'„{e.Name}“ hätte danach keine Wand mehr. Bitte zuerst versetzen oder löschen.', einbau=e.GlobalId)
-                _, r, w, l = best; s._pset(e, PSET, dict(Ort=w['code'], Raum=r['code'], Abstand_links=_r(l), Hoehe=_r(o[2] - r['z0'])))
+                _, r, w, l = best; s._pset(e, s.PSET, dict(Ort=w['code'], Raum=r['code'], Abstand_links=_r(l), Hoehe=_r(o[2] - r['z0'])))
             elif 'Abstand_Nord' in p:
                 r = next((r for r in ra if r['poly'].buffer(0.01).contains(Point(o[0], o[1]))), None)
                 if not r: raise _fehler(f'„{e.Name}“ läge danach nicht mehr in einem Raum. Bitte zuerst versetzen oder löschen.', einbau=e.GlobalId)
-                x0, y0, x1, y1 = r['poly'].bounds; s._pset(e, PSET, dict(Raum=r['code'], Ort=f"{r['code']}-{str(p.get('Ort', 'x-DECKE')).split('-')[-1]}", Abstand_Nord=_r(o[1] - y0), Abstand_West=_r(x1 - o[0])))
+                x0, y0, x1, y1 = r['poly'].bounds; s._pset(e, s.PSET, dict(Raum=r['code'], Ort=f"{r['code']}-{str(p.get('Ort', 'x-DECKE')).split('-')[-1]}", **dict(zip(('Abstand_Nord', 'Abstand_West'), s.abstand_nw(r, o)))))
             elif e.Representation:
                 i = next((i for i in e.Representation.Representations[0].Items if i.is_a('IfcSweptDiskSolid')), None)
                 if i and i.Directrix.is_a('IfcPolyline'):
                     P = [q.Coordinates for q in i.Directrix.Points]; r = next((r for r in ra if r['poly'].buffer(0.05).contains(Point(P[0][0], P[0][1]))), None)
-                    s._pset(e, PSET, dict(Laenge=_r(sum(math.dist(a, b) for a, b in zip(P, P[1:]))), **(dict(Raum=r['code']) if r else {})))
+                    s._pset(e, s.PSET, dict(Laenge=_r(sum(math.dist(a, b) for a, b in zip(P, P[1:]))), **(dict(Raum=r['code']) if r else {})))
 
     # ---- Pruefen und schreiben
     def _raum_setzen(s, r, poly, st):
-        v, _ = s.netz(r['ifc']); h = float(v[:, 2].max()) - r['z0'] if s._decke(st) is None else 9.0
+        v, _ = s.netz(r['ifc']); h = (s._gw(st)['hoehe'] if s._daecher(st) else float(v[:, 2].max()) - r['z0']) if s._decke(st) is None else 9.0
         s._koerper_spaeter.append((r['ifc'], st, poly, h, r['z0']))
         s._koerper_flaeche.append((r['ifc'], round(poly.area, 2)))
     def _anwenden(s, was):
         """Erst alles rechnen, dann schreiben: der Deckenverlauf stammt aus dem Stand vor dem Umbau"""
         for e, st, poly, h, z0 in s._koerper_spaeter: s._fertig.append((e, st, s._loesung(poly, st, h, z0)))
         for e, st, l in s._fertig: s._koerper(e, st, l)
-        for e, a in s._koerper_flaeche: s._pset(e, 'Haus415', dict(Flaeche_Modell=a))
+        for e, a in s._koerper_flaeche: s._pset(e, s.P, dict(Flaeche_Modell=a))
     def _beginn(s): s._koerper_spaeter, s._koerper_flaeche, s._fertig = [], [], []
     def _pruefe_lage(s, st, wneu, raeume_neu, weg=()):
         """wneu = {Wand: neuer Umriss}, raeume_neu = {Code: Umriss}. Keine neuen Ueberschneidungen."""
         fest = [(e, s._umriss(e)[0], *s._umriss(e)[1:]) for e in s._bauteile(st, ['IfcWall', 'IfcChimney', 'IfcColumn'])]; z0 = float(st.Elevation)
         treppen = []
-        for e in s.f.by_type('IfcStair'):
+        for e in (q for q in s.f.by_type('IfcStair') if s.heil(q)):
             v, f = s.netz(e)
             if v[:, 2].max() < z0 + 0.05 or v[:, 2].min() > z0 + 2.2: continue
             t = v[f]; t = t[(t[:, :, 2].min(1) < z0 + 2.0) & (t[:, :, 2].max(1) > z0 + 0.02)]; treppen.append((e, unary_union([Polygon(q[:, :2]) for q in t if Polygon(q[:, :2]).area > 1e-6])))
@@ -268,8 +277,8 @@ class Bau:
                 if p.intersection(q).area > (r0['poly'].intersection(alt[w]).area if r0 else 0) + 0.01: raise _fehler(f'Raum {c} würde in „{w.Name}“ hineinragen')
     def _wand_setzen(s, w, p, st, z0, zo, notiz):
         s._koerper_spaeter.append((w, st, p, zo - z0, z0)); x0, y0, x1, y1 = p.bounds; d = min(x1 - x0, y1 - y0)
-        s._pset(w, 'Haus415', dict(Dicke=round(d, 3), Dicke_Mitte=round(d, 3), Laenge=round(max(x1 - x0, y1 - y0), 3)))
-        if notiz: s._pset(w, 'Haus415_Notiz', dict(Notiz=notiz, Datum=datetime.date.today().isoformat()))
+        s._pset(w, s.P, dict(Dicke=round(d, 3), Dicke_Mitte=round(d, 3), Laenge=round(max(x1 - x0, y1 - y0), 3)))
+        if notiz: s._pset(w, s.P + '_Notiz', dict(Notiz=notiz, Datum=datetime.date.today().isoformat()))
 
     def _flaechen_bewegen(s, w, ax, d, seiten, wandneu, notiz, oeff):
         """Kern von Verschieben, Dicke und Laenge. seiten = Vorzeichen der bewegten Flaechen entlang ax"""
@@ -304,21 +313,21 @@ class Bau:
     # ---- Befehle: Waende
     def wand_verschieben(s, b):
         w = s._wand(b.get('guid')); ri = str(b.get('richtung', '')).upper(); um = _zahl(b.get('um'), 'um', 0.001, 5)
-        if ri not in RICHT: raise _fehler('Richtung N, O, S oder W angeben')
-        st = s._stock(w); p, z0, zo = s._umriss(w); s._innen(w, p, st, 'verschieben'); quer = 1 - s._laengs(p); t = RICHT[ri]
-        if t[quer] == 0: raise _fehler('Eine Wand lässt sich nur quer zu ihrer Richtung verschieben', moeglich=['N', 'S'] if quer else ['O', 'W'])
+        if ri not in ('N', 'O', 'S', 'W'): raise _fehler('Richtung N, O, S oder W angeben')
+        st = s._stock(w); p, z0, zo = s._umriss(w); s._innen(w, p, st, 'verschieben'); quer = 1 - s._laengs(p); t = s.richt[ri]
+        if t[quer] == 0: raise _fehler('Eine Wand lässt sich nur quer zu ihrer Richtung verschieben', moeglich=sorted(s._quer(1 - quer)))
         d = t[quer] * um; r = [((x + d, y) if quer == 0 else (x, y + d)) for x, y in _ring(p)]
         def oeff():
             for h in w.HasOpenings:
                 o = h.RelatedOpeningElement
                 for e in [o, *[f.RelatedBuildingElement for f in o.HasFillings]]:
-                    m = PL.get_local_placement(e.ObjectPlacement); m[quer, 3] += d; api('geometry.edit_object_placement', s.f, product=e, matrix=m, should_transform_children=False); s._veraendert(e); q = U.get_psets(e).get('Haus415', {}); k = 'XY'[quer]
-                    if 'Anschlag_X' in q: s._pset(e, 'Haus415', {f'Anschlag_{k}': round(q[f'Anschlag_{k}'] + d, 3), f'Offen_{k}': round(q[f'Offen_{k}'] + d, 3)})
+                    m = PL.get_local_placement(e.ObjectPlacement); m[quer, 3] += d; api('geometry.edit_object_placement', s.f, product=e, matrix=m, should_transform_children=False); s._veraendert(e); q = U.get_psets(e).get(s.P, {}); k = 'XY'[quer]
+                    if 'Anschlag_X' in q: s._pset(e, s.P, {f'Anschlag_{k}': round(q[f'Anschlag_{k}'] + d, 3), f'Offen_{k}': round(q[f'Offen_{k}'] + d, 3)})
         return s._flaechen_bewegen(w, quer, d, (1, -1), Polygon(r), f'verschoben um {um:.3f} m nach {SEITE[ri]}'.replace('.', ','), oeff)
 
     def _seite_bewegen(s, w, seite, d, notiz):
         """Eine Wandseite (N/O/S/W) um d nach aussen (+) oder innen (-) setzen"""
-        st = s._stock(w); p, z0, zo = s._umriss(w); t = RICHT[seite]; ax = 0 if t[0] else 1; v = t[ax]; fl = s._flaechen(p, ax, v)
+        st = s._stock(w); p, z0, zo = s._umriss(w); t = s.richt[seite]; ax = 0 if t[0] else 1; v = t[ax]; fl = s._flaechen(p, ax, v)
         if len(fl) != 1: raise _fehler(f'„{w.Name}“ hat auf der {SEITE[seite]}seite Vorsprünge und lässt sich dort nicht bewegen')
         c, a, e_ = fl[0]; q, _ = kante_schieben(p, ax, c, a, e_, v, d * v)
         if q is None or min(q.bounds[2] - q.bounds[0], q.bounds[3] - q.bounds[1]) < 0.02: raise _fehler('Die Wand wäre danach dünner als 2 cm')
@@ -333,7 +342,7 @@ class Bau:
 
     def wand_dicke(s, b):
         """dicke in m; seite = Seite, die sich bewegt (N/O/S/W), oder 'mitte'"""
-        w = s._wand(b.get('guid')); st = s._stock(w); p, *_ = s._umriss(w); quer = 1 - s._laengs(p); alt = p.bounds[2 + quer] - p.bounds[quer]; neu = _zahl(b.get('dicke'), 'dicke', 0.02, 1.0); se = str(b.get('seite', 'mitte')).upper(); m = ('N', 'S') if quer else ('O', 'W')
+        w = s._wand(b.get('guid')); st = s._stock(w); p, *_ = s._umriss(w); quer = 1 - s._laengs(p); alt = p.bounds[2 + quer] - p.bounds[quer]; neu = _zahl(b.get('dicke'), 'dicke', 0.02, 1.0); se = str(b.get('seite', 'mitte')).upper(); m = tuple(sorted(s._quer(1 - quer)))
         if abs(neu - alt) < 0.0005: raise _fehler('Die Wand hat schon diese Dicke')
         if se != 'MITTE' and se not in m: raise _fehler('Seite passt nicht zur Wand', moeglich=[*m, 'mitte'])
         aus = s._aussen(w, p, st); no = f'Dicke {_k(alt * 100)} auf {_k(neu * 100)} cm geändert'
@@ -344,7 +353,7 @@ class Bau:
 
     def wand_ende(s, b):
         """Wandende (N/O/S/W) um 'um' verlaengern (+) oder kuerzen (-)"""
-        w = s._wand(b.get('guid')); st = s._stock(w); p, *_ = s._umriss(w); la = s._laengs(p); se = str(b.get('seite', '')).upper(); m = ('N', 'S') if la else ('O', 'W'); um = _zahl(b.get('um'), 'um', -10, 10)
+        w = s._wand(b.get('guid')); st = s._stock(w); p, *_ = s._umriss(w); la = s._laengs(p); se = str(b.get('seite', '')).upper(); m = tuple(sorted(s._quer(1 - la))); um = _zahl(b.get('um'), 'um', -10, 10)
         if se not in m: raise _fehler('Die Wand hat dort kein Ende', moeglich=list(m))
         if abs(um) < 0.001: raise _fehler('Bitte ein Maß angeben')
         if se in s._aussen(w, p, st): raise _fehler('Dieses Ende liegt an der Außenkante des Hauses')
@@ -362,29 +371,29 @@ class Bau:
     def _material(s, art):
         such, name = WANDART[art]
         return next((m for m in s.f.by_type('IfcMaterial') if such.lower() in (m.Name or '').lower()), None) or s.f.createIfcMaterial(name, None, None)
-    def _kuerzel(s, wunsch, name):
-        da = set(s.raeume); w = re.sub('[^A-ZÄÖÜ]', '', str(wunsch or '').upper())
+    def _kuerzel(s, wunsch, name, dazu=()):
+        da = set(s.raeume) | set(dazu) | {x.Name for x in s.f.by_type('IfcSpace')}; w = re.sub('[^A-ZÄÖÜ0-9]', '', str(wunsch or '').upper())
         if wunsch:
-            if len(w) != 2 or w != str(wunsch).strip().upper(): raise _fehler('Das Raumkürzel besteht aus genau zwei Buchstaben')
+            if not re.fullmatch('[A-ZÄÖÜ][A-ZÄÖÜ0-9]', w) or w != str(wunsch).strip().upper(): raise _fehler('Das Raumkürzel besteht aus genau zwei Zeichen, das erste ist ein Buchstabe')
             if w in da: raise _fehler(f'Das Kürzel {w} gibt es schon', 409)
             return w
         n = re.sub('[^A-ZÄÖÜ]', '', name.upper()); vor = [n[0] + x for x in n[1:]] if n else []
-        return next(k for k in [*vor, *[a + b for a in 'XYZQABCDEFGHIJKLMNOPRSTUVW' for b in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ']] if k not in da and len(k) == 2)
+        return next(k for k in [*vor, *[a + b for a in ((n or 'R')[0] + 'XYZQABCDEFGHIJKLMNOPRSTUVW') for b in '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ']] if k not in da and len(k) == 2)
     def _neuer_raum(s, st, vorlage, poly, name, kz):
-        e = s._neu('IfcSpace', kz, 'INTERNAL', None); e.LongName = name; api('aggregate.assign_object', s.f, products=[e], relating_object=st); v, _ = s.netz(vorlage['ifc']); s._pset(e, 'Haus415', dict(Kuerzel=kz, Flaeche_Modell=round(poly.area, 2)))
+        e = s._neu('IfcSpace', kz, 'INTERNAL', None); e.LongName = name; api('aggregate.assign_object', s.f, products=[e], relating_object=st); v, _ = s.netz(vorlage['ifc']); s._pset(e, s.P, dict(Kuerzel=kz, Flaeche_Modell=round(poly.area, 2)))
         s._fertig.append((e, st, s._loesung(poly, st, float(v[:, 2].max()) - vorlage['z0'] if s._decke(st) is None else 9.0, vorlage['z0']))); s._stil.append((e, vorlage['ifc'])); return e
 
     def wand_anlegen(s, b):
         """geschoss, von [x, y], nach [x, y] (Achse), dicke, art, optional hoehe, raumname/raumkuerzel fuer den abgetrennten Raum"""
-        g = str(b.get('geschoss') or ''); from ifc_plan import KURZ
-        st = next((x for x in s.f.by_type('IfcBuildingStorey') if g in (x.Name, KURZ.get(x.Name))), None)
-        if not st: raise _fehler('Geschoss fehlt')
+        from ifc_zeichnen import KURZ
+        st = s._geschoss(b.get('geschoss'))
         art = str(b.get('art', 'leichtbau')).lower()
         if art not in WANDART: raise _fehler('Wandart unbekannt', moeglich=list(WANDART))
         try: A, B = ([_zahl(q, 'Punkt', -50, 50) for q in b[k]] for k in ('von', 'nach')); assert len(A) == len(B) == 2
         except (KeyError, TypeError, ValueError, AssertionError): raise _fehler('Anfang und Ende der Wand angeben')
         d = _zahl(b.get('dicke', 0.1), 'dicke', 0.02, 0.6); la = 0 if abs(A[0] - B[0]) >= abs(A[1] - B[1]) else 1; qu = 1 - la
-        if abs(A[qu] - B[qu]) > 0.05: raise _fehler('Nur waagrecht oder senkrecht im Plan')
+        if math.dist(A, B) < 0.05: raise _fehler('Die Wand ist kürzer als 5 cm')
+        if abs(A[qu] - B[qu]) > 0.05 or not any(r['poly'].intersection(LineString([A, B]).buffer(d / 2, cap_style=2)).area > 1e-4 for r in s._stockraeume(st)): return s.wand_frei(st, A, B, d, art, b)
         c = (A[qu] + B[qu]) / 2; lo, hi = sorted((A[la], B[la])); mk = lambda x, y: box(*((x, c - d / 2, y, c + d / 2) if la == 0 else (c - d / 2, x, c + d / 2, y)))
         fest = [(e, s._umriss(e)[0]) for e in s._bauteile(st, ['IfcWall', 'IfcChimney', 'IfcColumn'])]; raeume = s._stockraeume(st)
         # Enden an vorhandene Waende anschliessen: bis 12 cm verlaengern oder Ueberstand abschneiden
@@ -418,14 +427,14 @@ class Bau:
         api('spatial.assign_container', s.f, products=[w], relating_structure=st); api('material.assign_material', s.f, products=[w], material=s._material(art)); vor = next((e for e, _ in fest if e.is_a('IfcWall') and U.get_material(e) == s._material(art)), None)
         s._fertig.append((w, st, s._loesung(W, st, h, z0)))
         if vor: s._stil.append((w, vor))
-        x0, y0, x1, y1 = W.bounds; s._pset(w, 'Haus415', dict(Herkunft=str(b.get('herkunft', 'gemessen')), Dicke=round(d, 3), Dicke_Mitte=round(d, 3), Laenge=round(hi - lo, 3), Richtung='quer' if la == 0 else 'längs', Erfasst_am=datetime.date.today().isoformat()))
+        x0, y0, x1, y1 = W.bounds; s._pset(w, s.P, dict(Herkunft=str(b.get('herkunft', 'gemessen')), Dicke=round(d, 3), Dicke_Mitte=round(d, 3), Laenge=round(hi - lo, 3), Richtung='quer' if la == 0 else 'längs', Erfasst_am=datetime.date.today().isoformat()))
         for r in betroffen:
             if r['code'] in neu: s._raum_setzen(r, neu[r['code']], st)
         for r, q in rest: nm = str(b.get('raumname') or '').strip() or 'Neuer Raum'; s._neuer_raum(st, r, q, nm, s._kuerzel(b.get('raumkuerzel'), nm))
         stil = dict(s._stil)
         for e, x, y, z, zz in s._koerper_spaeter: s._fertig.append((e, x, s._loesung(y, x, z, zz)))
         for e, x, l in s._fertig: s._koerper(e, x, l, stil.get(e))
-        for e, a in s._koerper_flaeche: s._pset(e, 'Haus415', dict(Flaeche_Modell=a))
+        for e, a in s._koerper_flaeche: s._pset(e, s.P, dict(Flaeche_Modell=a))
         s._raeume = None; s._nachfuehren(eb); return w.GlobalId
 
     def wand_loeschen(s, b):
@@ -482,6 +491,9 @@ class Bau:
         if q.is_empty or q.geom_type != 'Polygon' or q.bounds[2 + la] - q.bounds[la] < m['b'] - m['a'] - 0.004 or p.bounds[la] > m['a'] - 0.02 or p.bounds[2 + la] < m['b'] + 0.02: raise _fehler(f'Dort endet die Wand „{w.Name}“')
         if m['unten'] < z0 - 0.01: raise _fehler('Die Öffnung liegt unter dem Fußboden')
         H = s._decke(st); ob = zo
+        for _, da, db, dc, _, _ in s._daecher(st):
+            zz = [da * x + db * y + dc for x, y in q.exterior.coords]
+            if min(zz) < ob: ob = min(ob, *zz)
         if H is not None: ob = min(ob, *(float(np.interp(y, *H)) for y in ((m['a'], m['b']) if la == 1 else (q.bounds[1], q.bounds[3]))))
         if m['oben'] > ob + 0.002: raise _fehler(f'Die Öffnung ist höher als die Wand, möglich sind {_k(ob - z0)} m über dem Fußboden')
         for h in w.HasOpenings:
@@ -496,7 +508,7 @@ class Bau:
     def _anschlag(s, e, m, lo, hi, r, w, band, auf):
         """Drehpunkt und offene Lage; band links/rechts beim Blick aus Raum r, auf 'raum' oder 'hinaus'"""
         la = m['la']; n = np.array(w['normale'], float); re_ = np.array([n[1], -n[0]]); li, rk = (m['a'], m['b']) if re_[la] > 0 else (m['b'], m['a']); A = [0., 0.]; A[la] = li if band == 'links' else rk; vorn, hint = (lo, hi) if n[1 - la] > 0 else (hi, lo); A[1 - la] = vorn if auf == 'raum' else hint
-        O = list(A); O[1 - la] += (m['b'] - m['a']) * (-n[1 - la] if auf == 'raum' else n[1 - la]); s._pset(e, 'Haus415', dict(Anschlag_X=round(A[0], 3), Anschlag_Y=round(A[1], 3), Offen_X=round(O[0], 3), Offen_Y=round(O[1], 3), Band=band, Oeffnet='in ' + r['code'] if auf == 'raum' else 'aus ' + r['code']))
+        O = list(A); O[1 - la] += (m['b'] - m['a']) * (-n[1 - la] if auf == 'raum' else n[1 - la]); s._pset(e, s.P, dict(Anschlag_X=round(A[0], 3), Anschlag_Y=round(A[1], 3), Offen_X=round(O[0], 3), Offen_Y=round(O[1], 3), Band=band, Oeffnet='in ' + r['code'] if auf == 'raum' else 'aus ' + r['code']))
     def _bez(s, e, m, st):
         b, h, u = m['b'] - m['a'], m['oben'] - m['unten'], m['unten'] - float(st.Elevation)
         if e.is_a('IfcDoor'): e.Description = f'Tür {b:.3f} x {h:.3f} m'.replace('.', ','); return dict(Oeffnung_Breite=round(b, 3), Lichte_Hoehe=round(h, 3), Schwelle=round(u, 3), Sturz=round(u + h, 3), Quelle_Hoehe='in der App eingetragen')
@@ -519,7 +531,7 @@ class Bau:
         else: o.Name = 'Durchgang ' + ort
         lo, hi, c = s._oeffnung_bauen(w, o, m)
         if e:
-            s._pset(e, 'Haus415', dict(s._bez(e, m, st), Herkunft=str(b.get('herkunft', 'gemessen')), Erfasst_am=datetime.date.today().isoformat()))
+            s._pset(e, s.P, dict(s._bez(e, m, st), Herkunft=str(b.get('herkunft', 'gemessen')), Erfasst_am=datetime.date.today().isoformat()))
             if art == 'tuer': s._anschlag(e, m, lo, hi, r, wa, 'rechts' if str(b.get('band', 'links')).lower() == 'rechts' else 'links', 'hinaus' if str(b.get('oeffnet', 'raum')).lower() == 'hinaus' else 'raum')
         return (e or o).GlobalId
 
@@ -532,7 +544,7 @@ class Bau:
     def oeffnung_aendern(s, b):
         """breite, hoehe, bruestung; mit ort und links neue Lage, sonst bleibt die Mitte; band, oeffnet, name"""
         e, o, w = s._oeffnung_von(b.get('guid')); m = s._oeff_masse(o); st = s._stock(w); p = s._umriss(w)[0]; z0 = float(st.Elevation); alt = dict(m); hat = lambda k: b.get(k) not in (None, '')
-        psa = U.get_psets(e).get('Haus415', {}) if e else {}; br = _zahl(b['breite'], 'breite', 0.2, 6) if hat('breite') else m['b'] - m['a']; un = z0 + _zahl(b['bruestung'], 'bruestung', 0, 3) if hat('bruestung') else m['unten']; ho = _zahl(b['hoehe'], 'hoehe', 0.2, 4) if hat('hoehe') else m['oben'] - m['unten']
+        psa = U.get_psets(e).get(s.P, {}) if e else {}; br = _zahl(b['breite'], 'breite', 0.2, 6) if hat('breite') else m['b'] - m['a']; un = z0 + _zahl(b['bruestung'], 'bruestung', 0, 3) if hat('bruestung') else m['unten']; ho = _zahl(b['hoehe'], 'hoehe', 0.2, 4) if hat('hoehe') else m['oben'] - m['unten']
         la = m['la']; r = wa = None
         if hat('ort'):
             r, wa = s.wand(str(b['ort'])); n = np.array(wa['normale'], float); re_ = np.array([n[1], -n[0]])
@@ -543,11 +555,11 @@ class Bau:
         if form: lo, hi, _ = s._oeffnung_bauen(w, o, m)
         else: q = p.intersection(box(*((m['a'], -50, m['b'], 50) if la == 0 else (-50, m['a'], 50, m['b'])))); lo, hi = q.bounds[1 - la], q.bounds[3 - la]
         if e:
-            if form: s._pset(e, 'Haus415', {**s._bez(e, m, st), **({'Blatt_Breite': round(br, 3), 'Blatt_Hoehe': round(ho, 3)} if 'Blatt_Breite' in psa else {})})
+            if form: s._pset(e, s.P, {**s._bez(e, m, st), **({'Blatt_Breite': round(br, 3), 'Blatt_Hoehe': round(ho, 3)} if 'Blatt_Breite' in psa else {})})
             if str(b.get('name') or '').strip(): e.Name = str(b['name']).strip()[:60]; o.Name = 'Öffnung ' + e.Name
             if e.is_a('IfcDoor') and r and (hat('band') or hat('oeffnet')): s._anschlag(e, m, lo, hi, r, wa, 'rechts' if b.get('band') == 'rechts' else 'links', 'hinaus' if b.get('oeffnet') == 'hinaus' else 'raum')
             elif form and 'Anschlag_X' in psa:                                # Blatt behaelt Seite und Richtung
-                k, q = 'XY'[la], 'XY'[1 - la]; am_a = abs(psa['Anschlag_' + k] - alt['a']) < abs(psa['Anschlag_' + k] - alt['b']); z = m['a'] if am_a else m['b']; vz = math.copysign(1, psa['Offen_' + q] - psa['Anschlag_' + q]); s._pset(e, 'Haus415', {f'Anschlag_{k}': round(z, 3), f'Offen_{k}': round(z, 3), f'Offen_{q}': round(psa['Anschlag_' + q] + vz * br, 3)})
+                k, q = 'XY'[la], 'XY'[1 - la]; am_a = abs(psa['Anschlag_' + k] - alt['a']) < abs(psa['Anschlag_' + k] - alt['b']); z = m['a'] if am_a else m['b']; vz = math.copysign(1, psa['Offen_' + q] - psa['Anschlag_' + q]); s._pset(e, s.P, {f'Anschlag_{k}': round(z, 3), f'Offen_{k}': round(z, 3), f'Offen_{q}': round(psa['Anschlag_' + q] + vz * br, 3)})
         s._veraendert(w, o, *([e] if e else [])); return (e or o).GlobalId
 
     def oeffnung_loeschen(s, b):

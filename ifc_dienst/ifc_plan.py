@@ -6,9 +6,9 @@ import csv, datetime, io, json, math
 import numpy as np
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import linemerge, polygonize, polylabel, unary_union
-from ifc_kern import Fehler, SEITEN, zahl
+from ifc_kern import Fehler, zahl
 
-KURZ = {'Kellergeschoss': 'KG', 'Erdgeschoss': 'EG', 'Obergeschoss': 'OG', 'Dachgeschoss': 'DG', 'Spitzboden': 'SP'}
+from ifc_zeichnen import KURZ, kurz
 GEWERK = {'EL': '#c81e1e', 'PV': '#b45309', 'DA': '#6d28d9', 'KW': '#1d4ed8', 'WW': '#be185d', 'AW': '#57534e', 'HZ': '#c2410c', 'LU': '#0f766e'}
 SCHNITT = {'IfcWall': '#aeb6c1', 'IfcBeam': '#c98a80', 'IfcSlab': '#c3c8cf', 'IfcRoof': '#c9a694', 'IfcCovering': '#e8e2d2', 'IfcChimney': '#b58a7c', 'IfcStair': '#cdb08c'}
 BLICK = {'IfcWindow': '#dcecf7', 'IfcDoor': '#efe3d3', 'IfcStair': '#f4ecdf', 'IfcSolarDevice': '#cfd8e6'}
@@ -131,8 +131,8 @@ def _einbau(b, e, u, w, dreh, kreis=True):
 
 
 def _geschoss(m, g):
-    G = m.sicht()['geschosse']; k = [x for x in G if g in (x['name'], KURZ.get(x['name']), x['guid'])]
-    if not k: raise Fehler(f'Geschoss „{g}“ gibt es nicht', moeglich=[KURZ.get(x['name'], x['name']) for x in G])
+    G = m.sicht()['geschosse']; k = [x for x in G if g in (x['name'], kurz(x['name']), x['guid'])]
+    if not k: raise Fehler(f'Geschoss „{g}“ gibt es nicht', moeglich=[kurz(x['name']) for x in G])
     return k[0]
 
 def _netze(m):
@@ -169,7 +169,13 @@ def grundriss(m, q, version):
                 if h <= z: b.flaeche(p, 'v', '#f6efe3', k['guid']); eigen = eigen.union(p.buffer(0.002))
                 else: b.flaeche(p.difference(eigen), 'd', 'none', k['guid'])
             else: b.flaeche(p.difference(eigen), 'v', '#efe9df', k['guid'])
-    for k, c in cut: b.flaeche(c, 's', SCHNITT.get(k['klasse'], '#dfe3e8'), k['guid'])
+    drin = [o for o in a['objekte'] if o['geschoss'] == g['name'] and any(r['geschoss'] == g['name'] and Polygon(r['umriss']).contains(Point(o['x'], o['y'])) for r in a['raeume'])]
+    for o in drin:                                                               # Moebel, Geraete, Speicher in den Raeumen
+        for p in o['grund']:
+            if len(p) > 2: b.flaeche(Polygon(p).buffer(0), 'v2', '#e3f1ee' if o['ueber'] < 1.2 else 'none', o['guid'])
+    dg = {o['guid'] for o in drin}
+    for k, c in cut:
+        if k['guid'] not in dg: b.flaeche(c, 's', SCHNITT.get(k['klasse'], '#dfe3e8'), k['guid'])
     for o in a['oeffnungen']:
         if o['geschoss'] != g['name'] or 'loch' not in o: continue
         (x0, y0, z0), (x1, y1, z1) = o['loch']; w = o['inwand']; r = box(x0, y0, x1, y1)
@@ -199,13 +205,21 @@ def grundriss(m, q, version):
         if R < 3.5: b.text(c.x, c.y, r['code'], 'r2', dy=.7); continue
         z4 = [('r', f"{r['code']} · {r['name']}" if R > 9 else r['code']), ('r2', mass(r['flaeche']) + ' m²')] + ([('r2', f'{mass(x1 - x0)} × {mass(y1 - y0)}'), ('r2', 'LH ' + mass(float(v[:, 2].max()) - r['z0']))] if R > 9 else [])
         for i, (kl, t) in enumerate(z4): b.text(c.x, c.y, t, kl, dy=(i - (len(z4) - 1) / 2) * 3.1 + .8)
+    for o in drin:
+        xs, ys = [q[0] for p in o['grund'] for q in p], [q[1] for p in o['grund'] for q in p]
+        if not xs: continue
+        z8, n8 = [], (max(xs) - min(xs)) * b.k / .95
+        for w8 in o['name'].split():
+            if z8 and len(z8[-1]) + 1 + len(w8) <= n8: z8[-1] += ' ' + w8
+            else: z8.append(w8)
+        if max(map(len, z8)) <= n8 and len(z8) * 2.6 <= (max(ys) - min(ys)) * b.k:
+            for i, w8 in enumerate(z8): b.text((max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2, w8, 'r2', dy=(i - (len(z8) - 1) / 2) * 2.6 + .7)
     if ein:
         for e in a['einbauten']:
             if e['punkte']:
                 zs = [p[2] for p in e['punkte']]
                 if max(zs) > g['okff'] - 0.05 and min(zs) < g['okff'] + 2.7: b.linie([p[:2] for p in e['punkte']], 'k', f' data-guid="{e["guid"]}" stroke="{GEWERK.get(e["gewerk"], "#111")}"')
-        d = {'N': 180, 'S': 0, 'O': 90, 'W': -90}      # Raumseite: Nordwand (y klein, unten im Plan) -> Symbol zeigt nach oben
-        d = {'N': 0, 'S': 180, 'O': 90, 'W': -90}
+        d = {k: -(math.degrees(math.atan2(v[1], v[0])) + 90) for k, v in m.richt.items()}      # Symbol zeigt von der Wand in den Raum
         for e in a['einbauten']:
             r = next((r for r in a['raeume'] if r['code'] == e['eigenschaften'].get('Raum')), None)
             if not e['punkte'] and r and r['geschoss'] == g['name']: _einbau(b, e, e['lage'][0], e['lage'][1], d.get(e['seite'], 0))
@@ -223,13 +237,13 @@ def grundriss(m, q, version):
                 if not w.is_empty: k += [w.bounds[1], w.bounds[3]]
             b.kette(k, 8 * ab, False); b.kette([hy0, hy1], 15 * ab, False)
     x, y = b.b - 8, 12; b.t.append(f'<g transform="translate({n2(x)} {n2(y)})"><path class="m" d="M0 -5V5M-1.5 2.5L0 5L1.5 2.5"/><text class="mt" y="8" text-anchor="middle">N</text></g>')
-    return f"Grundriss_{KURZ.get(g['name'], g['name'])}.svg", b.fertig(f"Grundriss {g['name']}", f'M 1:{n2(M)} · Schnitt {mass(hh)} m über Fußboden · ' + _fuss(version), 'grundriss')
+    return f"Grundriss_{kurz(g['name'])}.svg", b.fertig(f"Grundriss {g['name']}", f'M 1:{n2(M)} · Schnitt {mass(hh)} m über Fußboden · ' + _fuss(version), 'grundriss')
 
 
 def schnitt(m, q, version):
-    achse = q.get('achse', 'x'); M = zahl(q.get('massstab', 50), 'massstab', 5, 500); blick = q.get('blick', 'W' if achse == 'x' else 'N').upper(); a = m.sicht()
-    if achse not in 'xy' or len(achse) != 1 or blick not in (('O', 'W') if achse == 'x' else ('N', 'S')): raise Fehler('Achse x (Blick O/W) oder y (Blick N/S) angeben')
-    pos = zahl(q.get('pos', 2.9 if achse == 'x' else 5.0), 'pos', -20, 30); d = np.array([*{v: k for k, v in SEITEN.items()}[blick], 0.0]); re_ = np.cross(d, [0, 0, 1.0]); R = np.stack([re_, [0, 0, 1.0], d], 1); h = pos * (d[0] + d[1])
+    achse = q.get('achse', 'x'); M = zahl(q.get('massstab', 50), 'massstab', 5, 500); blick = q.get('blick', next(k for k in 'WN' if m.richt[k]['xy'.index(achse)] if True) if achse in ('x', 'y') else 'N').upper(); a = m.sicht()
+    if achse not in ('x', 'y') or blick not in [k for k in 'NOSW' if m.richt[k]['xy'.index(achse)]]: raise Fehler('Achse x oder y und eine Blickrichtung quer dazu angeben')
+    pos = zahl(q.get('pos', 2.9 if achse == 'x' else 5.0), 'pos', -20, 30); d = np.array([*m.richt[blick], 0.0]); re_ = np.cross(d, [0, 0, 1.0]); R = np.stack([re_, [0, 0, 1.0], d], 1); h = pos * (d[0] + d[1])
     N = [(k, v @ R, f) for k, v, f in _netze(m) if not k['einbau']]; geb = [x for x in N if x[0]['klasse'] != 'IfcSpace']; cut, hint = [], []
     for k, v, f in geb:
         if v[:, 2].max() < h: continue
@@ -312,7 +326,9 @@ def raumbuch(m):
     return aus
 
 NAMEN = {'stromzaehler': 'Stromzähler', 'wasserzaehler': 'Wasserzähler', 'heizkoerper': 'Heizkörper', 'kabel': 'Stromkabel', 'rohr': 'Wasserrohr'}
-def typname(t): return NAMEN.get(t, str(t or '').capitalize())
+def typname(t):
+    from ifc_kern import TYPINFO
+    return TYPINFO[t][0] if t in TYPINFO else NAMEN.get(t, str(t or '').capitalize())
 
 def einbautenliste(m):
     a = m.sicht(); G = {r['code']: r['geschoss'] for r in a['raeume']}; aus = []
@@ -338,7 +354,25 @@ def als_csv(l):
     if l: w.writerow(l[0].keys()); w.writerows([z(x) for x in r.values()] for r in l)
     return '\ufeff' + h.getvalue()
 
-LISTEN = {'raumbuch': raumbuch, 'einbauten': einbautenliste, 'stromkreise': kreisliste}
+def leitungsliste(m):
+    """Kabel und Rohre mit Anfang, Ende und Laenge"""
+    a = m.sicht(); N = {e['guid']: e['name'] for e in a['einbauten']}; aus = []
+    for o in a['objekte']:
+        N[o['guid']] = o['name']; N.update({q['guid']: f"{o['name']}, {q['name']}" for q in o['anschluesse']})
+    for e in a['einbauten']:
+        if not e['punkte']: continue
+        p = e['eigenschaften']; h = [q[2] for q in e['punkte']]
+        aus.append({'Name': e['name'], 'Art': typname(p.get('Typ')), 'Von': N.get(p.get('Von'), ''), 'Nach': N.get(p.get('Nach'), ''), 'Länge m': p.get('Laenge', ''), 'Querschnitt': p.get('Querschnitt', p.get('Leitungstyp', '')) or '', 'Stromkreis': e['stromkreis'] or '', 'Gewerk': e['gewerk'] or '', 'tiefster Punkt m': round(min(h), 3), 'höchster Punkt m': round(max(h), 3), 'Herkunft': p.get('Herkunft', ''), 'Notiz': p.get('Notiz', ''), 'GUID': e['guid']})
+    return sorted(aus, key=lambda x: (x['Gewerk'], x['Stromkreis'], x['Name']))
+def objektliste(m):
+    a = m.sicht(); T = {t['guid']: t['definition'] for t in a['objekttypen']}; aus = []
+    for o in a['objekte']:
+        d = T.get(o['typ']) or {}; r = next((r['code'] for r in a['raeume'] if r['geschoss'] == o['geschoss'] and Polygon(r['umriss']).contains(Point(o['x'], o['y']))), '')
+        aus.append({'Name': o['name'], 'Art': o['kategorie'].capitalize(), 'Geschoss': o['geschoss'] or '', 'Raum': r, 'Breite m': o['breite'], 'Tiefe m': o['tiefe'], 'Höhe m': o['hoehe'], 'Unterkante m': o['ueber'], 'Hersteller': d.get('hersteller', ''), 'Modell': d.get('modell', ''), 'Anschlüsse': ', '.join(q['name'] for q in o['anschluesse']), 'GUID': o['guid']})
+    return sorted(aus, key=lambda x: (x['Geschoss'], x['Raum'], x['Name']))
+def punkteliste(m):
+    a = m.sicht(); return [{'Was': p['titel'], 'Art': p['art'].capitalize(), 'Status': p['status'], 'Geschoss': p['geschoss'] or '', 'Beschreibung': p['text'], 'Ergebnis': p['antwort']} for p in a['punkte']] + [{'Was': f"Annahme bestätigen: {x['name']}", 'Art': 'Annahme', 'Status': 'offen', 'Geschoss': x['geschoss'] or '', 'Beschreibung': x['text'], 'Ergebnis': ''} for x in a['annahmen']]
+LISTEN = {'raumbuch': raumbuch, 'einbauten': einbautenliste, 'stromkreise': kreisliste, 'leitungen': leitungsliste, 'objekte': objektliste, 'punkte': punkteliste}
 def ausgeben(m, was, q, version):
     if was in ('grundriss', 'schnitt', 'wand'):
         n, d = dict(grundriss=grundriss, schnitt=schnitt, wand=wandansicht)[was](m, q, version); return n, 'image/svg+xml; charset=utf-8', d

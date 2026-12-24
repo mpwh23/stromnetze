@@ -2,27 +2,43 @@
 export const IFC_BASIS = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/ifc-api`
 
 export const IFC_EREIGNIS = 'strom-ifc-sitzung'
+import type { Treppenmass } from './geo'
 export type Punkt2 = [number, number]
 export type Punkt3 = [number, number, number]
 export type Werte = Record<string, string | number | boolean | null>
-export type Seite = 'N' | 'O' | 'S' | 'W'
-export type Wand = { seite: Seite; code: string; links: Punkt2; rechts: Punkt2; laenge: number; normale: Punkt2 }
-export type Raum = { guid: string; code: string; name: string; geschoss: string; z0: number; flaeche: number; umriss: Punkt2[]; waende: Wand[] }
-export type Geschoss = { guid: string; name: string; okff: number }
+export type Seite = 'N' | 'NO' | 'O' | 'SO' | 'S' | 'SW' | 'W' | 'NW'
+export type Wand = { seite: Seite; code: string; links: Punkt2; rechts: Punkt2; laenge: number; normale: Punkt2; profil: Punkt2[]; oeffnungen: { guid: string; u0: number; u1: number; h0: number; h1: number }[] }
+export type Raum = { fertig: string[]; guid: string; code: string; name: string; geschoss: string; z0: number; flaeche: number; umriss: Punkt2[]; waende: Wand[]; hoehe: number; treppe: boolean }
+export type Geschoss = { guid: string; name: string; kurz: string; okff: number; hoehe: number; boden: number; auto: boolean }
 export type WandTeil = { guid: string; name: string; geschoss: string; umriss: Punkt2[]; laengs: 'x' | 'y'; dicke: number; laenge: number; hoehe: number; fest: boolean; aussen: Seite[]; oeffnungen: string[] } // STROM183_IFC_BAUEN
-export type Oeffnung = { guid: string; art: 'tuer' | 'fenster' | 'durchgang'; name: string; geschoss: string; min: Punkt3; max: Punkt3; loch?: [Punkt3, Punkt3]; inwand?: boolean }
+export type Oeffnung = { guid: string; art: 'tuer' | 'fenster' | 'durchgang'; name: string; geschoss: string; min: Punkt3; max: Punkt3; loch?: [Punkt3, Punkt3]; inwand?: boolean; anschlag?: Punkt2; offen?: Punkt2 }
 export type Einbau = { guid: string; klasse: string; name: string; lage: Punkt3; eigenschaften: Werte; stromkreis: string | null; gewerk: string | null; seite: Seite | null; punkte: Punkt3[] | null }
 export type Kreis = { guid: string; name: string; eigenschaften: Werte; bauteile: string[]; schutz: string | null }
 export type Geraet = { guid: string; name: string; art: string; eigenschaften: Werte }
 export type Verteilung = { guid: string; name: string; geschoss: string; geraete: Geraet[] }
-export type Koerper = { guid: string; klasse: string; name: string; geschoss: string | null; herkunft: string | null; annahme: string | null; gruppen: string[]; farbe: [number, number, number, number]; einbau: boolean; wirt: string | null; v: number[]; f: number[] }
-export type Sicht = { objekt: string; version: number; geschosse: Geschoss[]; raeume: Raum[]; oeffnungen: Oeffnung[]; waende: WandTeil[]; einbauten: Einbau[]; gewerke: { guid: string; kuerzel: string; name: string }[]; stromkreise: Kreis[]; verteiler: Verteilung[]; koerper: Koerper[] }
+export type Koerper = { guid: string; klasse: string; name: string; geschoss: string | null; herkunft: string | null; annahme: string | null; gruppen: string[]; farbe: [number, number, number, number]; einbau: boolean; kat: Kategorie; wirt: string | null; v: number[]; f: number[] }
+// STROM184_IFC: Kategorien, Treppen, Dach, Objekte, offene Punkte, Fotos
+export type Kategorie = 'waende' | 'decken' | 'dach' | 'treppen' | 'tueren' | 'fenster' | 'tragwerk' | 'raeume' | 'gelaende' | 'verteiler' | 'auslaesse' | 'leitungen' | 'objekte' | 'punkte'
+export type Treppe = { guid: string; name: string; geschoss: string | null; stufen: { z: number; umriss: Punkt2[] }[]; eigen: boolean; mass: (Partial<Treppenmass> & { offen?: boolean }) | null }
+export type Dach = { guid: string; name: string; geschoss: string | null; x: number; y: number; laenge: number; richtung: number; neigung: number; hoehe: number; dicke: number; raeume: string }
+export type Grundteil = { guid: string; klasse: string; name: string; geschoss: string | null; von: number; bis: number; grund: Punkt2[][] }
+export type Anschluss = { name: string; gewerk: string; x: number; y: number; z: number; richtung: 'ein' | 'aus' | 'beide' }
+export type ObjektTeil = { x: number; y: number; z: number; breite: number; tiefe: number; hoehe: number; form?: 'quader' | 'zylinder' }
+export type Definition = { name: string; kategorie: string; breite: number; tiefe: number; hoehe: number; unterkante?: number; form?: 'quader' | 'zylinder'; hersteller?: string; modell?: string; notiz?: string; farbe?: string; teile?: ObjektTeil[]; anschluesse?: Anschluss[] }
+export type Objekttyp = { guid: string; anzahl: number; definition: Definition }
+export type Objekt = { guid: string; klasse: string; name: string; geschoss: string | null; kategorie: string; typ: string | null; x: number; y: number; z: number; ueber: number; breite: number; tiefe: number; hoehe: number; drehung: number; eigen: boolean; grund: Punkt2[][]; anschluesse: { guid: string; name: string; gewerk: string; richtung: string; lage: Punkt3 }[] }
+export type Punkt = { guid: string; titel: string; text: string; art: string; status: string; antwort: string; angelegt: string; bezug: string | null; lage: Punkt3 | null; geschoss: string | null; kamera: unknown }
+export type Entzerrung = { ecken: Punkt2[]; b: number; h: number; bilder?: Punkt2[]; wand?: Punkt2[] }
+export type Foto = { id: string; datei: string; name: string; guid: string; ort: string | null; entzerrung: Entzerrung | null; notiz: string | null; datum: string | null }
+export type Bericht = { schema: string; programm: string; projekt: string; zahlen: { kategorie: Kategorie; name: string; anzahl: number }[]; schritte: string[]; hinweise: { art: 'fehler' | 'warnung' | 'info'; text: string; guids: string[] }[] }
+export type Annahme = { guid: string; name: string; klasse: string; geschoss: string | null; text: string }
+export type Sicht = { annahmen: Annahme[]; objekt: string; version: number; geschosse: Geschoss[]; raeume: Raum[]; oeffnungen: Oeffnung[]; waende: WandTeil[]; einbauten: Einbau[]; gewerke: { guid: string; kuerzel: string; name: string }[]; stromkreise: Kreis[]; verteiler: Verteilung[]; koerper: Koerper[]; name: string | null; nord: Punkt2; eigen: boolean; treppen: Treppe[]; dach: Dach[]; bauteile: Grundteil[]; objekte: Objekt[]; objekttypen: Objekttyp[]; punkte: Punkt[]; fotos: Foto[] }
 export type Bauteil = { guid: string; klasse: string; name: string; beschreibung: string | null; geschoss: string | null; material: string | null; lang: string | null; gruppen: string[]; einbau: Einbau | null; masse: Record<string, number> | null; eigenschaften: Record<string, Werte> }
 export type Version = { version: number; zeit: string; wer: string; was: string; aenderungen: Record<string, number> }
 export type Aenderung = { guid: string; klasse: string; name: string; was?: string[] }
 export type Aenderungen = { neu: Aenderung[]; geaendert: Aenderung[]; geloescht: Aenderung[] }
-export type Typ = { typ: string; breite: number; hoehe: number; tiefe: number; gewerk: string }
-export type Typen = { typen: Typ[]; leitungen: string[]; schutz: string[]; herkunft: string[] }
+export type Typ = { typ: string; name: string; gruppe: string; hoehe_vorgabe: number; breite: number; hoehe: number; tiefe: number; gewerk: string }
+export type Typen = { typen: Typ[]; leitungen: string[]; schutz: string[]; herkunft: string[]; objektarten: string[] }
 export type Befehl = { befehl: string } & Record<string, unknown>
 export type Vorschau = { nr: number; ok: boolean; fehler?: string; moeglich?: string[] | null; einbau?: Einbau | null }
 export type Sitzung = { id: string; name: string }
@@ -59,45 +75,53 @@ export const ifcOhnePasswort = async (nutzer: string) => { try { await js<Sitzun
 export async function ifcAbmelden() { try { await ruf('/abmelden', senden('POST', {})) } catch { /* war nicht angemeldet */ } melden() }
 export const ich = () => js<Sitzung>('/ich')
 export const typen = () => js<Typen>('/typen')
-/** true = Modell vorhanden, false = keins, null = nicht angemeldet oder Dienst nicht da */
-export async function hatModell(id: string): Promise<boolean | null> {
-  try { await ruf(`${O(id)}/verlauf`, {}, true); return true } catch (e) { return e instanceof IfcFehler && e.code === 404 ? false : null }
+/** 'da' = Modell vorhanden, 'leer' = keins, 'anmelden' = Sitzung fehlt, 'weg' = Dienst nicht erreichbar */
+export async function modellstand(id: string): Promise<'da' | 'leer' | 'anmelden' | 'weg'> {
+  try { await ruf(`${O(id)}/verlauf`, {}, true); return 'da' } catch (e) { const c = e instanceof IfcFehler ? e.code : 0; return c === 404 ? 'leer' : c === 401 || c === 403 ? 'anmelden' : 'weg' }
 }
 export const verlauf = (id: string) => js<Version[]>(`${O(id)}/verlauf`)
 export const sicht = (id: string, version?: number) => js<Sicht>(`${O(id)}/ansicht${version ? `?version=${version}` : ''}`)
 export const bauteil = (id: string, guid: string) => js<Bauteil>(`${O(id)}/bauteile/${encodeURIComponent(guid)}`)
 export const aenderungen = (id: string, von: number, bis: number) => js<Aenderungen>(`${O(id)}/aenderungen?von=${von}&bis=${bis}`)
-export const befehle = (id: string, basis: number, liste: Befehl[], was?: string) => js<Version & { ergebnis: string[] }>(`${O(id)}/befehle`, senden('POST', { basis, befehle: liste, was }))
+export const befehle = (id: string, basis: number, liste: Befehl[], was?: string) => js<Version & { ergebnis: string[]; gemischt?: string[] }>(`${O(id)}/befehle`, senden('POST', { basis, befehle: liste, was, mischen: true }))
+/** Juengste Version, ohne das Modell zu laden */
+export const stand = (id: string) => js<Version>(`${O(id)}/stand`)
 export const listePruefen = (id: string, basis: number, text: string) => js<{ vorschau: Vorschau[] }>(`${O(id)}/befehle`, senden('POST', { basis, text, pruefen: true }))
 export const listeSpeichern = (id: string, basis: number, text: string) => js<Version & { ergebnis: string[] }>(`${O(id)}/befehle`, senden('POST', { basis, text, was: 'Liste erfasst' }))
 export const wiederherstellen = (id: string, basis: number, version: number) => js<Version>(`${O(id)}/wiederherstellen`, senden('POST', { basis, version }))
 export const anlegen = (id: string, datei: Blob) => js<Version>(O(id), { method: 'PUT', body: datei })
+export const neuesModell = (id: string, name: string) => js<Version>(`${O(id)}/neu`, senden('POST', { name }))
+export const umwandeln = (id: string, name: string, projekt: unknown) => js<Version & { schritte: string[] }>(`${O(id)}/umwandeln`, senden('POST', { name, projekt }))
+export const bericht = (id: string) => js<Bericht>(`${O(id)}/bericht`)
+export const fotoHochladen = (id: string, datei: Blob) => js<{ datei: string }>(`${O(id)}/fotos`, { method: 'POST', body: datei })
 export const importieren = (id: string, basis: number, datei: Blob, pruefen: boolean) => js<{ version: number; gespeichert: boolean; aenderungen: Aenderungen }>(`${O(id)}/import?basis=${basis}${pruefen ? '&pruefen=1' : ''}`, { method: 'POST', body: datei })
 export const planSvg = async (id: string, was: string, q: Record<string, string>) => (await ruf(`${O(id)}/plan/${was}?${new URLSearchParams(q)}`)).text()
 export const liste = (id: string, name: string) => js<Werte[]>(`${O(id)}/plan/${name}.json`)
 export const adresse = (id: string, rest: string) => `${IFC_BASIS}${O(id)}/${rest}`
-export type Ansicht = { name: string; kamera: { p: number[]; z: number[]; ortho: boolean; zoom: number }; schnitte: unknown[]; verborgen: string[]; geschosse: string[] | null; darstellung: string; farbe: string; raeume: boolean }
+export type Ansicht = { name: string; kamera: { p: number[]; z: number[]; ortho: boolean; zoom: number }; schnitte: unknown[]; verborgen: string[]; geschosse: string[] | null; darstellung: string; farbe: string; raeume: boolean; kategorien?: string[] }
 export const ansichten = (id: string) => js<Ansicht[]>(`${O(id)}/ansichten`)
 export const ansichtenSpeichern = (id: string, a: Ansicht[]) => js<Ansicht[]>(`${O(id)}/ansichten`, senden('PUT', a))
 
 // ---- gemeinsame Helfer
-export const KURZ: Record<string, string> = { Kellergeschoss: 'KG', Erdgeschoss: 'EG', Obergeschoss: 'OG', Dachgeschoss: 'DG', Spitzboden: 'SP' }
+export const KATEGORIE: [Kategorie, string, string][] = [['waende', 'Wände', '#9aa3af'], ['fenster', 'Fenster', '#60a5fa'], ['tueren', 'Türen', '#a16207'], ['decken', 'Decken und Bekleidungen', '#cbd5e1'], ['dach', 'Dach', '#9a5b4b'], ['treppen', 'Treppen und Geländer', '#b45309'], ['tragwerk', 'Tragwerk und Schornstein', '#7c6f64'], ['raeume', 'Räume', '#eab308'], ['objekte', 'Objekte', '#0f766e'], ['auslaesse', 'Auslässe', '#c81e1e'], ['verteiler', 'Verteiler', '#7c3aed'], ['leitungen', 'Leitungen', '#ea580c'], ['gelaende', 'Gelände', '#65a30d'], ['punkte', 'Offene Punkte', '#db2777']]
 export const KLASSE: Record<string, string> = {
   IfcWall: 'Wände', IfcSlab: 'Decken und Böden', IfcRoof: 'Dach', IfcDoor: 'Türen', IfcWindow: 'Fenster', IfcStair: 'Treppen', IfcBeam: 'Stürze und Träger', IfcChimney: 'Schornstein', IfcCovering: 'Bekleidungen', IfcRailing: 'Geländer',
+  IfcPipeFitting: 'Rohranschlüsse', IfcAirTerminal: 'Luftauslässe', IfcSensor: 'Melder', IfcUnitaryControlElement: 'Regler', IfcCommunicationsAppliance: 'Sprechstellen', IfcElectricAppliance: 'Elektrogeräte', IfcCableCarrierSegment: 'Leerrohre', IfcDuctSegment: 'Lüftungsrohre', IfcAnnotation: 'Offene Punkte',
   IfcSpace: 'Räume', IfcBuildingElementProxy: 'Sonstiges', IfcSolarDevice: 'Solarmodule', IfcUnitaryEquipment: 'Geräte', IfcPipeSegment: 'Rohrleitungen', IfcCableSegment: 'Kabel', IfcOutlet: 'Steck- und Datendosen', IfcSwitchingDevice: 'Schalter',
   IfcLightFixture: 'Leuchten', IfcJunctionBox: 'Abzweigdosen', IfcElectricDistributionBoard: 'Verteiler', IfcFlowMeter: 'Zähler', IfcValve: 'Absperrhähne', IfcSpaceHeater: 'Heizkörper', IfcTank: 'Speicher', IfcSanitaryTerminal: 'Sanitärobjekte', IfcProtectiveDevice: 'Schutzgeräte', IfcColumn: 'Stützen', IfcFurniture: 'Möbel',
 }
 export const klasseName = (k: string) => KLASSE[k] ?? k.replace(/^Ifc/, '')
-export const TYPNAME: Record<string, string> = {
-  steckdose: 'Steckdose', doppelsteckdose: 'Doppelsteckdose', herdanschluss: 'Herdanschluss', datendose: 'Datendose', schalter: 'Schalter', leuchte: 'Leuchte', abzweigdose: 'Abzweigdose', verteiler: 'Verteiler', stromzaehler: 'Stromzähler', wasserzaehler: 'Wasserzähler', absperrhahn: 'Absperrhahn', heizkoerper: 'Heizkörper', speicher: 'Speicher', waschbecken: 'Waschbecken',
-  kabel: 'Stromkabel', datenkabel: 'Datenkabel', rohr: 'Wasserrohr', abwasserrohr: 'Abwasserrohr',
-}
-/** Uebliche Hoehen als Vorgabe im Formular */
-export const HOEHE: Record<string, number> = { steckdose: 0.3, doppelsteckdose: 0.3, herdanschluss: 0.3, datendose: 0.3, schalter: 1.05, leuchte: 2.0, abzweigdose: 2.1, verteiler: 1.5, stromzaehler: 1.5, wasserzaehler: 1.0, absperrhahn: 1.0, heizkoerper: 0.45, speicher: 0.75, waschbecken: 0.85 }
+export const TYPNAME: Record<string, string> = { kabel: 'Stromkabel', datenkabel: 'Datenkabel', rohr: 'Kaltwasserrohr', warmwasserrohr: 'Warmwasserrohr', heizungsrohr: 'Heizungsrohr', abwasserrohr: 'Abwasserrohr', leerrohr: 'Leerrohr', luftkanal: 'Lüftungsrohr' }
+/** Uebliche Hoehen als Vorgabe im Formular; Namen und Hoehen kommen vom Dienst */
+export const HOEHE: Record<string, number> = {}
+export function typenMerken(t: Typen) { for (const x of t.typen) { TYPNAME[x.typ] = x.name; HOEHE[x.typ] = x.hoehe_vorgabe } }
+/** Gewerk -> passende Leitungsart */
+export const LEITUNGSART: Record<string, string> = { EL: 'kabel', PV: 'kabel', DA: 'datenkabel', KW: 'rohr', WW: 'warmwasserrohr', HZ: 'heizungsrohr', AW: 'abwasserrohr', LU: 'luftkanal' }
 export const GEWERK: Record<string, string> = { EL: '#c81e1e', PV: '#b45309', DA: '#6d28d9', KW: '#1d4ed8', WW: '#be185d', AW: '#57534e', HZ: '#c2410c', LU: '#0f766e' }
 export const m2 = (v: number, n = 3) => { let t = Math.abs(v).toFixed(n); if (n === 3 && t.endsWith('0')) t = t.slice(0, -1); return `${v < 0 && Number(t) !== 0 ? '−' : ''}${t.replace('.', ',')}` }
 export const zahl = (t: string): number | null => { const v = Number(t.trim().replace(',', '.')); return t.trim() !== '' && Number.isFinite(v) ? v : null }
-export const SEITE: Record<Seite, string> = { N: 'Nord', O: 'Ost', S: 'Süd', W: 'West' }
+export const SEITE: Record<Seite, string> = { N: 'Nord', NO: 'Nordost', O: 'Ost', SO: 'Südost', S: 'Süd', SW: 'Südwest', W: 'West', NW: 'Nordwest' }
+export const kennung = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
 
 export type Stelle = { raum: Raum; wand: Wand; links: number; hoehe: number }
 /** Naechste Raumwand zu einem Punkt; n = Richtung in die Wand (optional) */
@@ -105,7 +129,7 @@ export function stelleFinden(raeume: Raum[], x: number, y: number, z: number | n
   let best: Stelle | null = null; let d0 = weite
   for (const raum of raeume) {
     if (geschoss && raum.geschoss !== geschoss) continue
-    if (z !== null && (z < raum.z0 - 0.05 || z > raum.z0 + 2.75)) continue
+    if (z !== null && (z < raum.z0 - 0.05 || z > raum.z0 + raum.hoehe + 0.1)) continue
     for (const wand of raum.waende) {
       if (n && wand.normale[0] * n[0] + wand.normale[1] * n[1] < 0.9) continue
       const rx = (wand.rechts[0] - wand.links[0]) / wand.laenge; const ry = (wand.rechts[1] - wand.links[1]) / wand.laenge
@@ -118,3 +142,13 @@ export function stelleFinden(raeume: Raum[], x: number, y: number, z: number | n
 }
 export function merken(k: string, v: string) { try { window.localStorage.setItem(`strom-ifc-${k}`, v) } catch { /* Speicher gesperrt */ } }
 export function gemerkt(k: string): string | null { try { return window.localStorage.getItem(`strom-ifc-${k}`) } catch { return null } }
+
+/** Bedienhinweise auf Fingergeraeten: ohne Tastatur, "antippen" statt "anklicken" */
+export const FINGER = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(hover: none)').matches)
+export const hinweistext = (t: string, finger = FINGER): string => !finger ? t : (t.match(/[^.!?]+[.!?]*/g) ?? [t]).map((s) => s.trim()).map((s) => s.replace(/,\s*[^,.]*\b(Alt|Esc|Enter|Umschalt|Strg)\b[^,.]*/g, '')).filter((s) => !/\b(Alt|Esc|Enter|Umschalt|Strg)\b/.test(s)).join(' ').replace(/anklicken/g, 'antippen').replace(/Klicks/g, 'Berührungen').replace(/klicken/g, 'tippen')
+
+/** Datei auf dem Geraet speichern */
+export async function laden(pfad: string, name: string) { const b = await (await ruf(pfad)).blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.append(a); a.click(); a.remove(); window.setTimeout(() => URL.revokeObjectURL(a.href), 20000) }
+const dateiname = (n: string) => n.replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim() || 'Hausmodell'
+/** Seitenleiste "Objekt exportieren": die IFC-Datei, mit Fotos als ZIP */
+export async function exportieren184(id: string, name: string): Promise<string> { const s = await stand(id); const fotos = (await sicht(id)).fotos.length; const n = `${dateiname(name)}_v${s.version}.${fotos ? 'zip' : 'ifc'}`; await laden(`${O(id)}/${fotos ? 'sicherung' : 'ifc'}`, n); return `Gespeichert: ${n}${fotos ? ` (IFC und ${fotos === 1 ? '1 Foto' : `${fotos} Fotos`})` : ''}` }

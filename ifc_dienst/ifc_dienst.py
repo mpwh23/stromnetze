@@ -7,12 +7,13 @@ import hmac, json, os, re, sys, threading, traceback
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import ifc_plan
+import ifc_analyse, ifc_plan, ifc_zeichnen
 from anmeldung import DAUER, KEKS, Anmeldung, StromApi, im_heimnetz
-from ifc_kern import HERKUNFT, LEITUNG, SCHUTZ, TYPEN, Ablage, Fehler, aus_text, vergleich
+from ifc_objekte import OBJEKTART
+from ifc_kern import HERKUNFT, LEITUNG, SCHUTZ, TYPEN, TYPINFO, Ablage, Modell, Fehler, aus_text, vergleich
 
-STAND = '183'
-MAX = 30 * 1024 * 1024
+STAND = '184'
+MAX = 195 * 1024 * 1024
 CSP = {'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox"}
 
 def mache_dienst(ablage, token=None, anmeldung=None):
@@ -77,7 +78,7 @@ def mache_dienst(ablage, token=None, anmeldung=None):
                 traceback.print_exc(); s.raus(500, dict(fehler='Interner Fehler, nichts gespeichert'))
         def weg(s, t, q, roh, wer, nutzer):
             G = s.command == 'GET'
-            if t == ['typen'] and G: return s.raus(200, dict(typen=[dict(typ=k, breite=v[2], hoehe=v[3], tiefe=v[4], gewerk=v[5]) for k, v in TYPEN.items()], leitungen=list(LEITUNG), schutz=list(SCHUTZ), herkunft=list(HERKUNFT)))
+            if t == ['typen'] and G: return s.raus(200, dict(typen=[dict(typ=k, name=TYPINFO[k][0], gruppe=TYPINFO[k][1], hoehe_vorgabe=TYPINFO[k][2], breite=v[2], hoehe=v[3], tiefe=v[4], gewerk=v[5]) for k, v in TYPEN.items()], leitungen=list(LEITUNG), schutz=list(SCHUTZ), herkunft=list(HERKUNFT), objektarten=list(OBJEKTART)))
             if t == ['objekte'] and G: return s.raus(200, [o for o in ablage.objekte() if not nutzer or anmeldung.darf(nutzer['id'], o)])
             if len(t) < 2 or t[0] != 'objekte': raise Fehler('Unbekannte Adresse', 404)
             o, r = t[1], t[2:]; v = q.get('version')
@@ -90,13 +91,17 @@ def mache_dienst(ablage, token=None, anmeldung=None):
                     return s.raus(200, ablage.ansichten(o, d))
             if G:
                 if r in ([], ['verlauf']): return s.raus(200, ablage.verlauf(o))
+                if r == ['stand']: return s.raus(200, {k: x for k, x in ablage.verlauf(o)[-1].items() if k != 'aenderungen'})
                 if r == ['ansichten']: return s.raus(200, ablage.ansichten(o))
                 if r == ['ansicht']:
                     e = f'"{o}-{v or ablage.aktuell(o)}-{STAND}"'
                     return s.raus(304, b'') if s.headers.get('If-None-Match') == e else s.raus(200, ablage.ansicht(o, v), kopf={'ETag': e, 'Cache-Control': 'private, no-cache'})
                 if r == ['ifc']:
                     v = int(v or ablage.aktuell(o))
-                    with open(ablage.pfad(o, v), 'rb') as h: return s.raus(200, h.read(), 'application/x-step', {'Content-Disposition': f'attachment; filename="Hausmodell_v{v}.ifc"'})
+                    return s.raus(200, ablage.datei(o, v), 'application/x-step', {'Content-Disposition': f'attachment; filename="Hausmodell_v{v}.ifc"'})
+                if r == ['sicherung']: d, v = ablage.sicherung(o); return s.raus(200, d, 'application/zip', {'Content-Disposition': f'attachment; filename="Hausmodell_v{v}.zip"'})
+                if r == ['bericht']: return s.raus(200, ifc_analyse.bericht(ablage.modell(o, v)))
+                if len(r) == 2 and r[0] == 'fotos': return s.raus(200, ablage.foto(o, r[1]), {'jpg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp'}.get(r[1].rsplit('.', 1)[-1], 'application/octet-stream'), {'Cache-Control': 'private, max-age=31536000, immutable', **CSP})
                 if len(r) == 2 and r[0] == 'bauteile': return s.raus(200, ablage.modell(o, v).bauteil(r[1]))
                 if r == ['aenderungen']:
                     if not (q.get('von', '').isdigit() and q.get('bis', '').isdigit()): raise Fehler('von und bis angeben')
@@ -107,6 +112,13 @@ def mache_dienst(ablage, token=None, anmeldung=None):
                     if q.get('laden') == '1': k['Content-Disposition'] = "attachment; filename*=UTF-8''" + quote(n)
                     return s.raus(200, d.encode('utf-8'), typ, k)
             if s.command == 'POST':
+                if r == ['neu']:
+                    d = s.json_(roh); g = d.get('geschosse')
+                    if g is not None and (not isinstance(g, list) or not all(isinstance(x, dict) for x in g) or len(g) > 20): raise Fehler('Geschosse ungültig')
+                    return s.raus(201, ablage.anlegen(o, (Modell(ifc=ifc_zeichnen.leeres_ifc(str(d.get('name') or 'Haus'), g)), []), wer, 'leeres Modell angelegt'))
+                if r == ['umwandeln']:
+                    d = s.json_(roh); return s.raus(201, ablage.anlegen(o, ifc_analyse.aus_projekt(d.get('projekt'), d.get('name')), wer, 'aus der bisherigen Zeichnung umgewandelt'))
+                if r == ['fotos']: return s.raus(201, dict(datei=ablage.foto(o, daten=roh)))
                 if r == ['befehle']:
                     d = s.json_(roh); l, falsch = [], {}
                     if not isinstance(d.get('befehle') or [], list): raise Fehler('befehle muss eine Liste sein')
@@ -118,7 +130,7 @@ def mache_dienst(ablage, token=None, anmeldung=None):
                             if not pruefen: e.daten['befehl_nr'] = len(l) + 1; raise
                             falsch[len(l)] = str(e); l.append(dict(befehl='-'))
                     if len(l) > 500: raise Fehler('Höchstens 500 Einträge auf einmal')
-                    a = ablage.befehle(o, d.get('basis'), l, wer, d.get('was'), nur_pruefen=pruefen)
+                    a = ablage.befehle(o, d.get('basis'), l, wer, d.get('was'), nur_pruefen=pruefen, mischen=d.get('mischen') is True)
                     for i, x in falsch.items(): a['vorschau'][i].update(fehler=x, moeglich=None)
                     return s.raus(200, a)
                 if r == ['import']:

@@ -1,5 +1,6 @@
 // STROM182_IFC_ERFASSEN: Einbauten einzeln per Formular oder als Liste vom Aufnahmeblatt.
 import { useEffect, useMemo, useState } from 'react'
+import Wandmass from './Bezug'
 import { gemerkt, HOEHE, listePruefen, m2, merken, SEITE, TYPNAME, zahl, type Befehl, type Sicht, type Stelle, type Typen, type Vorschau } from './api'
 
 type Props = { sicht: Sicht; typen: Typen; start: Stelle | null; onZu: () => void; befehl: (l: Befehl[], was: string) => Promise<string[] | null>; listeSpeichern: (t: string) => Promise<boolean>; arbeitet: boolean; setAuswahl: (g: string[]) => void }
@@ -37,8 +38,8 @@ export default function Erfassen(p: Props) {
         <label>Was<select value={typ} onChange={(e) => setTyp(e.target.value)}>{typen.typen.map((t) => <option key={t.typ} value={t.typ}>{TYPNAME[t.typ] ?? t.typ}</option>)}</select></label>
         <div className="ifc-paar"><label>Raum<select value={raum} onChange={(e) => { setRaum(e.target.value); setOrt('') }}>{sicht.raeume.map((x) => <option key={x.code} value={x.code}>{x.code} {x.name}</option>)}</select></label>
           <label>Wand<select value={ort} onChange={(e) => setOrt(e.target.value)}>{r?.waende.map((x) => <option key={x.code} value={x.code}>{x.code} · {SEITE[x.seite]} · {m2(x.laenge)} m</option>)}<option value={`${raum}-DECKE`}>Decke</option><option value={`${raum}-BODEN`}>Boden</option></select></label></div>
-        <div className="ifc-paar"><label>{flach ? 'Abstand von der Westwand (m)' : 'Von links bis Mitte (m)'}<input inputMode="decimal" value={links} placeholder="1,20" onChange={(e) => setLinks(e.target.value)} autoFocus={!p.start} /></label>
-          <label>{flach ? 'Abstand von der Nordwand (m)' : 'Höhe bis Mitte (m)'}<input inputMode="decimal" value={hoehe} onChange={(e) => { setHoehe(e.target.value); setHSelbst(true) }} /></label></div>
+        {!flach && w && r ? <Wandmass key={ort} sicht={sicht} wand={w} raumhoehe={r.hoehe} links={links} hoehe={hoehe} setLinks={setLinks} setHoehe={(t) => { setHoehe(t); setHSelbst(true) }} fokus={!p.start} /> : <div className="ifc-paar"><label>Abstand von der Westwand (m)<input inputMode="decimal" value={links} placeholder="1,20" onChange={(e) => setLinks(e.target.value)} autoFocus={!p.start} /></label>
+          <label>Abstand von der Nordwand (m)<input inputMode="decimal" value={hoehe} onChange={(e) => { setHoehe(e.target.value); setHSelbst(true) }} /></label></div>}
         {!flach && <p className="ifc-klein">„Links“ gilt beim Blick auf die Wand, Höhe ab fertigem Fußboden.</p>}
         <div className="ifc-paar"><label>Montage<select value={montage} onChange={(e) => setMontage(e.target.value)}><option>Unterputz</option><option>Aufputz</option><option>unbekannt</option></select></label>
           <label>Woher<select value={herkunft} onChange={(e) => setHerkunft(e.target.value)}>{typen.herkunft.map((h) => <option key={h}>{h}</option>)}</select></label></div>

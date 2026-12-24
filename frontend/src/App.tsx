@@ -60,18 +60,20 @@ import {
   createWallObject,
   updateWallObject as updateWallObjectApi,
 } from './api'
-import { hatModell, IFC_EREIGNIS, ifcAbmelden, ifcAnmelden, gemerkt as ifcGemerkt, merken as ifcMerken } from './features/ifc/api' // STROM182_IFC
+import { anlegen as ifcAnlegen184, exportieren184, modellstand, IFC_EREIGNIS, ifcAbmelden, ifcAnmelden, gemerkt as ifcGemerkt, merken as ifcMerken } from './features/ifc/api' // STROM182_IFC
 import type { IfcAnsicht } from './features/ifc/IfcBereich'
+import { altesProjekt as altesProjekt184, altRaeume as altRaeume184 } from './features/ifc/altbestand' // STROM184_IFC
 import type { AdminSettingsUpdate, AdminUserUpdate, AppSettings, AppUser, Floor, Opening, Overview, PointM, Room, UserObject, ViewMode, WallObject as ApiWallObject } from './types'
 
 // STROM182_IFC: Ansichten aus dem IFC-Modell, erst beim ersten Oeffnen geladen
 const IfcBereich182 = lazy(() => import('./features/ifc/IfcBereich'))
-const IFC_ANSICHT182: Record<ViewMode, IfcAnsicht> = { floorplan: 'grundriss', wall: 'wand', board: 'verteiler', threeD: '3d', model: 'daten' }
-const IFC_MODUS182: Record<IfcAnsicht, ViewMode> = { grundriss: 'floorplan', wand: 'wall', verteiler: 'board', '3d': 'threeD', daten: 'model' }
+const IFC_ANSICHT182: Record<ViewMode, IfcAnsicht> = { floorplan: 'grundriss', wall: 'wand', board: 'verteiler', threeD: '3d', model: 'daten', objects: 'objekte' }
+const IFC_MODUS182: Record<IfcAnsicht, ViewMode> = { grundriss: 'floorplan', wand: 'wall', verteiler: 'board', '3d': 'threeD', daten: 'model', objekte: 'objects' }
 
 const viewModes: { id: ViewMode; label: string }[] = [
   { id: 'floorplan', label: 'Blueprint' },
   { id: 'wall', label: 'Wanddetail' },
+  { id: 'objects', label: 'Objekte' }, // STROM184_IFC
   { id: 'board', label: 'Verteiler' },
   { id: 'threeD', label: '3D Haus' },
   { id: 'model', label: 'IFC-Modell' },
@@ -658,6 +660,7 @@ export function App() {
   // STROM180_PROJECT_FILE: Export des gewaehlten Objekts, Import immer als neues Objekt.
   async function exportSelectedObject180() {
     if (!selectedObject) return ''
+    if (ifcAktiv182) return exportieren184(selectedObject.id, selectedObject.name) // STROM184_IFC
     await new Promise((resolve) => window.setTimeout(resolve, 400)) // laufende Speicherungen (260 ms) abwarten
     const exportFloor = await getDefaultFloor(selectedObject.id)
     const [exportRooms, exportOpenings, exportWallObjects] = await Promise.all([
@@ -669,8 +672,19 @@ export function App() {
 
   async function importObjectFile180(source: File) {
     if (!selectedUser) return ''
-    const file = parseProjectFile180(await source.text())
     const ownNames = objects.filter((item) => item.userId === selectedUser.id).map((item) => item.name)
+    if (/\.(ifc|ifczip|zip)$/i.test(source.name)) { // STROM184_IFC: IFC-Datei oder Sicherung als neues Objekt
+      const wunsch = source.name.replace(/\.(ifc|ifczip|zip)$/i, '').replace(/_v\d+$/, '').trim().slice(0, 60) || 'Haus'
+      let name = wunsch
+      for (let nr = 2; ownNames.includes(name); nr += 1) name = `${wunsch} (${nr})`
+      const neu = await createObject(selectedUser.id, name)
+      try { await ifcAnlegen184(neu.id, source) } catch (err) { await deleteObject(neu.id, selectedUser.id).catch(() => undefined); throw err }
+      const liste = await getObjects(selectedUser.id)
+      setObjects(liste)
+      await selectObject(liste.find((item) => item.id === neu.id) ?? neu)
+      return `Importiert als "${name}"`
+    }
+    const file = parseProjectFile180(await source.text())
     const result = await importProject180(file, selectedUser.id, ownNames,
       { createObject, getDefaultFloor, createRoom, createOpening, createWallObject, deleteObject }, window.localStorage)
     const nextObjects = await getObjects(selectedUser.id)
@@ -838,26 +852,27 @@ export function App() {
   const selectedRoom = rooms.find((room) => room.id === selectedRoomId) ?? null
   const deleteConfirmRoom = rooms.find((room) => room.id === deleteConfirmRoomId) ?? null
   const blueprintRoomCount = rooms.filter((room) => !isOuterWallRoom(room) && !isStairRoom(room)).length
-  // STROM182_IFC: Hat das Objekt ein IFC, kommen alle Ansichten daraus. Die bisherige Zeichnung bleibt erreichbar.
+  // STROM184_IFC: Alle Rubriken arbeiten auf dem IFC. Ohne Modell legt der Bereich selbst eins an. Nur wenn der Modelldienst fehlt, bleibt die bisherige Zeichnung.
   const [ifcDa182, setIfcDa182] = useState<{ id: string; da: boolean } | null>(null)
   const [klassisch182, setKlassisch182] = useState(false)
   const ifcAktiv182 = Boolean(selectedObject && ifcDa182?.id === selectedObject.id && ifcDa182.da && !klassisch182)
-  const ifcAnsicht182 = Boolean(selectedObject && (ifcAktiv182 || viewMode === 'model'))
+  const ifcAnsicht182 = Boolean(selectedObject && (ifcAktiv182 || viewMode === 'model' || viewMode === 'objects'))
+  const ifcPrueft184 = Boolean(selectedObject && ifcDa182?.id !== selectedObject.id)
   useEffect(() => {
     const id = selectedObject?.id
     if (!id) return
     setKlassisch182(ifcGemerkt(`klassisch-${id}`) === '1')
     let da = true
-    const pruefen = () => { void hatModell(id).then((ok) => { if (da) { if (ok !== null) ifcMerken(`da-${id}`, ok ? '1' : '0'); setIfcDa182({ id, da: ok ?? ifcGemerkt(`da-${id}`) === '1' }) } }) }
+    const pruefen = () => { void modellstand(id).then((stand) => { if (!da) return; const ok = stand !== 'weg' || ifcGemerkt(`da-${id}`) === '1'; if (stand === 'da') ifcMerken(`da-${id}`, '1'); setIfcDa182({ id, da: ok }) }) }
     pruefen()
     window.addEventListener(IFC_EREIGNIS, pruefen)
     return () => { da = false; window.removeEventListener(IFC_EREIGNIS, pruefen) }
-  }, [selectedObject?.id, viewMode === 'model'])
+  }, [selectedObject?.id])
   function setzeKlassisch182(an: boolean) {
     if (!selectedObject) return
     ifcMerken(`klassisch-${selectedObject.id}`, an ? '1' : '0')
     setKlassisch182(an)
-    if (viewMode === 'model' || (an && viewMode === 'board')) setViewMode('floorplan')
+    if (an && (viewMode === 'model' || viewMode === 'objects' || viewMode === 'board')) setViewMode('floorplan')
   }
   const hasWallDetailAccess = Boolean(selectedObject && (ifcAktiv182 || (floor && blueprintRoomCount > 0)))
 
@@ -876,7 +891,7 @@ export function App() {
   function handleViewModeClick(mode: ViewMode) {
     if(exitPreview158)return // prevent overlapping mode changes during reverse flight/fade
     if (!canUseViewMode(mode)) return
-    if (ifcAktiv182 || mode === 'model' || viewMode === 'model') { setEnterPreview150(null); setViewMode(mode); return } // STROM182_IFC: ohne Kameraflug
+    if (ifcAktiv182 || mode === 'model' || viewMode === 'model' || mode === 'objects' || viewMode === 'objects') { setEnterPreview150(null); setViewMode(mode); return } // STROM184_IFC: den Kameraflug macht der IFC-Bereich
     // STROM165_WALL_ZOOM_RESTORE: exakter Blueprint-Zoom nach der klassischen Wandansicht.
     if (viewMode === 'wall' && mode !== 'wall' && floor) restoreBlueprintZoomAfterWall165(floor.id)
     // STROM150_CAMERA_NAV: finish the bird's-eye flyover before unmounting 3D.
@@ -1035,10 +1050,13 @@ export function App() {
                 onAnsicht={(ansicht) => { if (!ifcAktiv182) setzeKlassisch182(false); setViewMode(IFC_MODUS182[ansicht]) }}
                 onDa={() => { ifcMerken(`da-${selectedObject.id}`, '1'); if (!ifcDa182?.da) setIfcDa182({ id: selectedObject.id, da: true }) }}
                 klassisch={() => setzeKlassisch182(true)}
+                altRaeume={() => altRaeume184(selectedObject)}
+                altesProjekt={() => altesProjekt184(selectedObject)}
               />
             </Suspense>
           )}
-          {selectedObject && !ifcAnsicht182 && (viewMode === 'floorplan' || ((enterPreview150 !== null || exitPreview158 !== null) && (viewMode === 'wall' || viewMode === 'threeD'))) && floor && (
+          {ifcPrueft184 && !ifcAnsicht182 && <div className="hint-box standalone">Modell wird gesucht …</div>}
+          {selectedObject && !ifcPrueft184 && !ifcAnsicht182 && (viewMode === 'floorplan' || ((enterPreview150 !== null || exitPreview158 !== null) && (viewMode === 'wall' || viewMode === 'threeD'))) && floor && (
             <FloorplanEditor
               key={floor.id}
               floor={floor}
@@ -1408,7 +1426,7 @@ function AdminPanel({
             </label>
             <input value={effectiveSettings.debugUserName} placeholder="Nutzername" onChange={(event) => void guarded(() => onUpdateSettings({ debugUserName: event.target.value }))} />
             <select value={effectiveSettings.debugViewMode} onChange={(event) => void guarded(() => onUpdateSettings({ debugViewMode: event.target.value as ViewMode }))}>
-              {viewModes.filter((mode) => mode.id !== 'model').map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
+              {viewModes.filter((mode) => mode.id !== 'model' && mode.id !== 'objects').map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
             </select>
           </div>
         </section>
@@ -1551,9 +1569,9 @@ function ObjectPanel({
             <button type="button" className="danger ghost-danger" disabled={!selectedObject} onClick={onDeleteObject}>Objekt loeschen</button>
           </div>
           <div className="button-row vertical object-file-actions180">
-            <button type="button" className="object-export180" disabled={!selectedObject || fileBusy180} title="Gewaehltes Objekt mit Raeumen, Tueren, Fenstern, Ebenen, Treppen und Dach als Datei speichern" onClick={() => void runFile180(onExportObject)}>Objekt exportieren</button>
-            <button type="button" className="object-import180" disabled={fileBusy180} title="Projektdatei (.strom.json) als neues Objekt anlegen; vorhandene Objekte bleiben unveraendert" onClick={() => importInput180.current?.click()}>Objekt importieren</button>
-            <input ref={importInput180} type="file" accept=".json,.strom.json,application/json" hidden onChange={(event) => {
+            <button type="button" className="object-export180" disabled={!selectedObject || fileBusy180} title="Hausmodell als IFC-Datei speichern, mit Fotos als ZIP" onClick={() => void runFile180(onExportObject)}>Objekt exportieren</button>
+            <button type="button" className="object-import180" disabled={fileBusy180} title="IFC-Datei, Sicherung (.zip) oder bisherige Projektdatei (.strom.json) als neues Objekt anlegen; vorhandene Objekte bleiben unveraendert" onClick={() => importInput180.current?.click()}>Objekt importieren</button>
+            <input ref={importInput180} type="file" accept=".ifc,.ifczip,.zip,.json,.strom.json,application/json" hidden onChange={(event) => {
               const file = event.target.files?.[0]
               event.target.value = ''
               if (file) void runFile180(() => onImportObject(file))
@@ -9210,6 +9228,7 @@ function viewModeIcon(mode: ViewMode) {
   if (mode === 'wall') return <StromIcon name="wall-detail" title="Wanddetail" />
   if (mode === 'board') return <StromIcon name="lightning" title="Verteiler" />
   if (mode === 'model') return <StromIcon name="layers-all" title="IFC-Modell" />
+  if (mode === 'objects') return <StromIcon name="object" title="Objekte" />
   return <StromIcon name="cube" title="3D-Haus" />
 }
 

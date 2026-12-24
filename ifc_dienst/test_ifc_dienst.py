@@ -37,7 +37,7 @@ class Dienst(Basis):
         codes = [w['code'] for r in a['raeume'] for w in r['waende']]; s.assertEqual(len(codes), len(set(codes)))
         for r in a['raeume']:                                        # Umriss: Raum muss auf der richtigen Seite liegen
             for w in r['waende']: s.assertAlmostEqual(math.dist(w['links'], w['rechts']), w['laenge'], 2)
-        s.assertEqual(s.ruf('GET', f'objekte/{o}/ansicht', kopf={'If-None-Match': f'"{o}-1-183"'})[0], 304)
+        s.assertEqual(s.ruf('GET', f'objekte/{o}/ansicht', kopf={'If-None-Match': f'"{o}-1-184"'})[0], 304)
     def test_03_steckdose_lage(s):
         o = s.objekt(); c, r = s.ruf('POST', f'objekte/{o}/befehle', dict(basis=1, text='HK-N · Doppelsteckdose · 1,20 von links · Höhe 1,10 · Aufputz')); s.assertEqual(c, 200, r)
         e = s.ruf('GET', f'objekte/{o}/ansicht')[1]['einbauten'][0]
@@ -151,12 +151,47 @@ class Dienst(Basis):
         o = s.objekt(); s.assertEqual(s.ruf('GET', f'objekte/{o}/ansichten')[1], []); s.assertEqual(s.ruf('PUT', f'objekte/{o}/ansichten', [dict(name='A')])[0], 200); s.assertEqual(s.ruf('GET', f'objekte/{o}/ansichten')[1], [dict(name='A')])
         s.assertEqual(s.ruf('PUT', f'objekte/{o}/ansichten', b'5')[0], 400)
 
+    def test_24_zwei_geraete(s):
+        o = s.objekt(); dose = lambda ort, u: dict(befehl='einbau_anlegen', typ='steckdose', ort=ort, links=u, hoehe=.3); s.assertEqual(s.bef(o, 1, dose('HK-S', 1))[0], 200); s.assertEqual(s.ruf('GET', f'objekte/{o}/stand')[1]['version'], 2)
+        s.assertEqual(s.bef(o, 1, dose('AZ-O', 1))[0], 409); c, r = s.ruf('POST', f'objekte/{o}/befehle', dict(basis=1, befehle=[dose('AZ-O', 1)], mischen=True)); s.assertEqual((c, r['version'], r['gemischt']), (200, 3, ['Test'])); T = next(x for x in json.loads(s.a.ansicht(o))['oeffnungen'] if x['name'] == 'T06')['guid']
+        s.assertEqual(s.bef(o, 3, dict(befehl='oeffnung_verschieben', guid=T, um=0.05, richtung='O'))[0], 200); s.assertEqual(s.ruf('POST', f'objekte/{o}/befehle', dict(basis=3, befehle=[dict(befehl='oeffnung_verschieben', guid=T, um=0.02, richtung='O')], mischen=True))[0], 409)
+        s.assertEqual(s.ruf('POST', f'objekte/{o}/befehle', dict(basis=3, befehle=[dose('HK-O', 1)], mischen=True))[0], 200); s.assertEqual(len([e for e in s.a.modell(o).f.by_type('IfcOutlet')]), 3)
+    def test_27_teil_ohne_form(s):
+        o = s.objekt(); f = ifcopenshell.file.from_string(s.a.datei(o, 1).decode()); r = f.by_type('IfcRailing')[0].Representation.Representations[0]; k = f.createIfcCsgSolid(f.createIfcBooleanResult('INTERSECTION', *[f.createIfcBlock(f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((float(x), 0., 0.))), .1, .1, .1) for x in (0, 5)])); r.Items = [k]
+        c, x = s.ruf('POST', f'objekte/{o}/import?basis=1', f.to_string().encode()); s.assertEqual(c, 200, x); s.assertEqual(s.ruf('GET', f'objekte/{o}/ansicht')[0], 200)
+    def test_28_groesse_und_durchfuehrung(s):
+        o = s.objekt(); c, r = s.bef(o, 1, dict(befehl='einbau_anlegen', typ='durchfuehrung', ort='HK-N', links=.4, hoehe=1.5, durchmesser=.15), dict(befehl='einbau_anlegen', typ='verteiler', ort='HK-S', links=.5, hoehe=1.5, breite=.6, hoch=.9)); s.assertEqual(c, 200, r); d, v = r['ergebnis']
+        m = lambda g: s.a.modell(o).bauteil(g)['masse']; s.assertAlmostEqual(m(d)['X'], .15, 2); s.assertGreater(m(d)['Y'], .28); s.assertAlmostEqual(m(v)['X'], .6, 3); s.assertAlmostEqual(m(v)['Hoehe'], .9, 3); s.assertEqual(s.a.modell(o).pruefen(), [])
+        s.assertEqual(s.bef(o, 2, dict(befehl='einbau_mass', guid=v, breite=.5, tiefe=.2), dict(befehl='einbau_mass', guid=d, breite=.2, hoch=.1))[0], 200); s.assertAlmostEqual(m(v)['X'], .5, 3); s.assertAlmostEqual(m(v)['Hoehe'], .9, 3); s.assertAlmostEqual(m(d)['Hoehe'], .1, 3)
+    def test_29_sicherung(s):
+        o = s.objekt(); bild = b'\xff\xd8\xff' + b'x' * 50; n = s.ruf('POST', f'objekte/{o}/fotos', bild)[1]['datei']; s.ruf('PUT', f'objekte/{o}/ansichten', [dict(name='A')]); c, z = s.ruf('GET', f'objekte/{o}/sicherung'); s.assertEqual((c, z[:2]), (200, b'PK'))
+        q = o + 'b'; s.assertEqual(s.ruf('PUT', f'objekte/{q}', z)[0], 201); s.assertEqual(s.ruf('GET', f'objekte/{q}/fotos/{n}')[1], bild); s.assertEqual(s.ruf('GET', f'objekte/{q}/ansichten')[1], [dict(name='A')]); s.assertEqual(len(json.loads(s.a.ansicht(q))['raeume']), 21); s.assertEqual(s.ruf('PUT', f'objekte/{q}c', b'PK\x03\x04kaputt')[0], 422)
+    def test_30_untere_zone(s):
+        o = s.objekt(); dose = lambda ort, u, h=.3: dict(befehl='einbau_anlegen', typ='steckdose', ort=ort, links=u, hoehe=h); c, r = s.bef(o, 1, dose('AZ-W', .6), dose('AZ-W', 1.8), dose('AZ-S', 2.0), dose('AZ-O', .5), dose('AZ-O', 3.1)); s.assertEqual(c, 200, r); a, b, k, d, e = r['ergebnis']
+        c, r = s.bef(o, 2, *[dict(befehl='verbinden', von=x, nach=y) for x, y in ((a, b), (b, k), (d, e))]); s.assertEqual(c, 200, r); l = [next(q for q in json.loads(s.a.ansicht(o))['einbauten'] if q['guid'] == g) for g in r['ergebnis']]
+        s.assertAlmostEqual(l[0]['eigenschaften']['Laenge'], 1.2, 2); s.assertTrue(all(abs(q[2] - .3) < .01 for q in l[1]['punkte'])); s.assertEqual(s.a.modell(o).pruefen(), [])
+        T = next(x for x in json.loads(s.a.ansicht(o))['oeffnungen'] if x['name'] == 'T04')['loch']; s.assertFalse(any(T[0][1] < p[1] < T[1][1] and p[2] < 1.9 and abs(p[0] - T[1][0]) < .3 for p in l[2]['punkte']))
+    def test_31_aufnahme_und_treppe(s):
+        o = s.objekt(); s.assertEqual(s.bef(o, 1, dict(befehl='aufnahme_setzen', ort='HK-W'))[0], 200); x = json.loads(s.a.ansicht(o)); s.assertEqual(next(r['fertig'] for r in x['raeume'] if r['code'] == 'HK'), ['HK-W'])
+        s.assertEqual(s.ruf('POST', f'objekte/{o}/befehle', dict(basis=1, befehle=[dict(befehl='einbau_anlegen', typ='steckdose', ort='HK-S', links=1, hoehe=.3)], mischen=True))[0], 200); s.assertEqual(s.bef(o, 3, dict(befehl='aufnahme_setzen', ort='HK-W', fertig=False))[0], 200); s.assertEqual(next(r['fertig'] for r in json.loads(s.a.ansicht(o))['raeume'] if r['code'] == 'HK'), [])
+        t = next(t for t in x['treppen'] if t['name'] == 'Treppe EG-OG'); st = [dict(nr=i + 1, punkte=[[.4, 3 + i * .2], [1.3, 3 + i * .2], [1.3, 3.2 + i * .2], [.4, 3.2 + i * .2]]) for i in range(14)]; c, r = s.bef(o, 4, dict(befehl='treppe_aendern', guid=t['guid'], stufen=st, steigungen=15, form='STRAIGHT_RUN_STAIR', mass=dict(form='gerade', breite=.9, tiefe=2.8))); s.assertEqual(c, 200, r)
+        n = next(q for q in json.loads(s.a.ansicht(o))['treppen'] if q['guid'] == t['guid']); s.assertEqual((len(n['stufen']), n['mass']['form']), (14, 'gerade')); s.assertAlmostEqual(max(q['z'] for q in n['stufen']), 14 * 2.77 / 15, 2)
+    def test_25_alte_versionen_gepackt(s):
+        o = s.objekt(); v1 = s.a.datei(o, 1); g = s.a._o(o); s.assertEqual(s.bef(o, 1, dict(befehl='raum_aendern', code='WE', name='A'))[0], 200); s.a._packen(g, 2, 1); s.assertFalse(os.path.isfile(s.a.pfad(o, 1))); s.assertEqual(s.a.datei(o, 1), v1); s.assertLess(os.path.getsize(s.a.pfad(o, 1) + '.gz'), len(v1) / 4)
+        s.assertEqual(s.ruf('POST', f'objekte/{o}/wiederherstellen', dict(basis=2, version=1))[0], 200); s.assertEqual(next(r['name'] for r in json.loads(s.a.ansicht(o))['raeume'] if r['code'] == 'WE'), 'Werkstatt')
     def test_23_weiterverwendetes_modell(s):
         o = s.objekt(); s.ruf('GET', f'objekte/{o}/ansicht'); a = s.ruf('GET', f'objekte/{o}/ansicht')[1]; t = next(x for x in a['oeffnungen'] if x['name'] == 'T06')['guid']
         c, r = s.bef(o, 1, dict(befehl='einbau_anlegen', typ='steckdose', ort='WE-O', links=1, hoehe=1), dict(befehl='raum_aendern', code='WE', name='Labor')); s.assertEqual(c, 200); s.assertEqual(s.bef(o, 2, dict(befehl='einbau_verschieben', guid=r['ergebnis'][0], links=2))[0], 200)
         s.assertEqual(s.bef(o, 3, dict(befehl='oeffnung_verschieben', guid=t, um=0.05, richtung='O'))[0], 200)
         jetzt = json.loads(s.a.ansicht(o)); neu = json.loads(json.dumps(K.Modell(s.a.pfad(o, 4)).ansicht())); jetzt.pop('objekt'); jetzt.pop('version'); s.maxDiff = 2000
         for k in neu: s.assertEqual(jetzt[k], neu[k], k)
+
+    def test_26_bauteil_nachbessern(s):
+        o = s.objekt(); an = json.loads(s.a.ansicht(o))['annahmen']; b = next(x for x in an if x['name'] == 'Balkonbrüstung')['guid']; v = lambda n: s.a.modell(o, n).bauteil(b)['masse']
+        c, r = s.bef(o, 1, dict(befehl='annahme_klaeren', guid=b, ergebnis='gemessen 12 cm'), dict(befehl='bauteil_mass', guid=b, achse='y', mass=.12, fest='max'), dict(befehl='bauteil_schieben', guid=b, dz=.05)); s.assertEqual(c, 200, r)
+        s.assertAlmostEqual(v(2)['Y'], .12, 4); s.assertAlmostEqual(v(2)['X'], v(1)['X'], 4); s.assertAlmostEqual(v(2)['Unterkante'], v(1)['Unterkante'] + .05, 4); s.assertEqual(len(json.loads(s.a.ansicht(o))['annahmen']), len(an) - 1); s.assertIn('gemessen 12 cm', s.a.modell(o).bauteil(b)['eigenschaften']['Haus415']['Bestaetigt'])
+        t = s.a.modell(o).f.by_type('IfcStair')[0].GlobalId; w = s.a.modell(o).f.by_type('IfcWall')[0].GlobalId; s.assertEqual(s.bef(o, 2, dict(befehl='bauteil_mass', guid=t, achse='x', mass=1))[0], 400); s.assertEqual(s.bef(o, 2, dict(befehl='bauteil_mass', guid=w, achse='x', mass=1))[0], 400)
+        s.assertEqual(s.bef(o, 2, dict(befehl='bauteil_loeschen', guid=t))[0], 200); s.assertEqual(len(s.a.modell(o).f.by_type('IfcStair')), 2)
 
 
 class Umbau(unittest.TestCase):
@@ -254,5 +289,80 @@ class Sitzung(unittest.TestCase):
     def test_2_bremse(s):
         for _ in range(6): s.assertEqual(s.an_(p='nein')[0], 401)
         s.assertEqual(s.an_()[0], 429); s.zeit[0] += 301; s.assertEqual(s.an_()[0], 200)
+
+class Zeichnen(Basis):
+    """Stand 184: leeres Modell, Zeichnen, Objekte, Verbindungen, Punkte, Fotos, fremde Dateien"""
+    def neu(s, *l):
+        n = 'n' + os.urandom(4).hex(); c, r = s.ruf('POST', f'objekte/{n}/neu', dict(name='Neubau')); s.assertEqual((c, r['version']), (201, 1)); s.v = 1
+        for q in l: s.tu(n, q)
+        return n
+    def tu(s, o, *l, code=200):
+        c, r = s.bef(o, s.v, *l); s.assertEqual(c, code, r)
+        if c == 200: s.v = r['version']; return r['ergebnis'][0]
+        return r
+    def sicht(s, o): return s.ruf('GET', f'objekte/{o}/ansicht')[1]
+    R1 = dict(befehl='raum_anlegen', geschoss='EG', punkte=[[0, 0], [4, 0], [4, 3], [0, 3]], name='Küche')
+    R2 = dict(befehl='raum_anlegen', geschoss='EG', punkte=[[4.115, 0], [7, 0], [7, 3], [4.115, 3]], name='Bad')
+    def raum(s, a, name): return next(r for r in a['raeume'] if r['name'] == name)
+    def test_01_raeume(s):
+        o = s.neu(s.R1, s.R2); a = s.sicht(o); s.assertEqual([r['flaeche'] for r in a['raeume']], [12.0, 8.65]); s.assertEqual(len(a['waende']), 7); s.assertTrue(all(abs(w['dicke'] - .115) < 1e-3 for w in a['waende'])); s.assertEqual(a['nord'], [0, 1])
+        s.assertEqual({w['code'] for w in s.raum(a, 'Küche')['waende']}, {'KÜ-N', 'KÜ-O', 'KÜ-S', 'KÜ-W'}); s.assertEqual(sum(k['kat'] == 'decken' for k in a['koerper']), 1)
+        s.assertIn('schon der Raum', s.tu(o, dict(s.R1, punkte=[[1, 1], [6, 1], [6, 2], [1, 2]]), code=400)['fehler'])
+        s.assertIn('kreuzen', s.tu(o, dict(s.R1, punkte=[[10, 0], [12, 2], [12, 0], [10, 2]]), code=400)['fehler'])
+        s.assertIn('mindestens', s.tu(o, dict(s.R1, punkte=[[10, 0]]), code=400)['fehler']); s.assertEqual(s.sicht(o)['version'], 3)
+    def test_02_kante_und_verschieben(s):
+        o = s.neu(s.R1, s.R2); s.tu(o, dict(befehl='oeffnung_anlegen', art='tuer', ort='KÜ-O', links=.5, breite=.885, hoehe=2.01)); a = s.sicht(o); r = s.raum(a, 'Küche'); u = r['umriss']; k = next(i for i, p in enumerate(u) if p[1] == u[(i + 1) % 4][1] == 3)
+        s.tu(o, dict(befehl='raumkante_verschieben', code='KÜ', kante=k, um=.5)); a = s.sicht(o); s.assertEqual(s.raum(a, 'Küche')['flaeche'], 14.0); s.assertEqual(len(a['oeffnungen']), 1); s.assertEqual(s.raum(a, 'Küche')['waende'][1]['oeffnungen'][0]['guid'], a['oeffnungen'][0]['guid'])
+        s.tu(o, dict(befehl='verschieben', guids=[s.raum(a, 'Bad')['guid']], dx=2, dy=0)); b = s.sicht(o); s.assertEqual(s.raum(b, 'Bad')['umriss'][0][0], s.raum(a, 'Bad')['umriss'][0][0] + 2); s.assertGreater(len(b['waende']), len(a['waende']))
+        s.assertIn('schon', s.tu(o, dict(befehl='verschieben', guids=[s.raum(a, 'Bad')['guid']], dx=-3, dy=0), code=400)['fehler'])
+    def test_03_schraege_wand_und_teilen(s):
+        o = s.neu(s.R1, dict(befehl='raum_anlegen', geschoss='EG', punkte=[[0, -.115], [3, -.115], [4, -2], [0, -2]], name='Schräg')); a = s.sicht(o); s.assertIn('SC-NO', {w['code'] for w in s.raum(a, 'Schräg')['waende']})
+        s.tu(o, dict(befehl='einbau_anlegen', typ='steckdose', ort='SC-NO', links=1, hoehe=.3)); s.tu(o, dict(befehl='wand_anlegen', geschoss='EG', von=[0, 1.8], nach=[4, 1.0], dicke=.1)); a = s.sicht(o); s.assertEqual(len(a['raeume']), 3); s.assertAlmostEqual(sum(r['flaeche'] for r in a['raeume'] if r['name'] != 'Schräg'), 12 - .408, delta=.02)
+    def test_04_geschosse(s):
+        o = s.neu(s.R1, s.R2, dict(befehl='geschoss_anlegen', name='Obergeschoss', hoehe=2.4, boden=.25)); s.tu(o, dict(befehl='geschoss_kopieren', von='EG', nach='OG', was='aussenwand')); s.tu(o, dict(befehl='raeume_erkennen', geschoss='OG')); a = s.sicht(o); og = [r for r in a['raeume'] if r['geschoss'] == 'Obergeschoss']; s.assertEqual([r['flaeche'] for r in og], [21.0]); s.assertEqual([g['okff'] for g in a['geschosse']], [0, 2.75])
+        s.tu(o, dict(befehl='geschoss_aendern', guid='EG', hoehe=2.6)); a = s.sicht(o); s.assertEqual([g['okff'] for g in a['geschosse']], [0, 2.85]); s.assertEqual(next(r['z0'] for r in a['raeume'] if r['geschoss'] == 'Obergeschoss'), 2.85); s.assertTrue(all(abs(w['hoehe'] - 2.6) < 1e-3 for w in a['waende'] if w['geschoss'] == 'Erdgeschoss'))
+        s.tu(o, dict(befehl='nullhoehe', guid='OG')); s.assertEqual([g['okff'] for g in s.sicht(o)['geschosse']], [-2.85, 0]); s.assertEqual(s.tu(o, dict(befehl='geschoss_loeschen', guid='OG'), code=400)['anzahl'] > 3, True); s.tu(o, dict(befehl='geschoss_loeschen', guid='OG', inhalt=True)); s.assertEqual(len(s.sicht(o)['geschosse']), 1)
+    def test_05_treppe_und_dach(s):
+        o = s.neu(s.R1, s.R2, dict(befehl='geschoss_anlegen', name='Dachgeschoss', hoehe=3.5, boden=.2), dict(befehl='geschoss_kopieren', von='EG', nach='DG', was='alles')); st = [dict(nr=i + 1, punkte=[[.6 + i * .2, 2], [.8 + i * .2, 2], [.8 + i * .2, 3], [.6 + i * .2, 3]]) for i in range(14)]
+        s.tu(o, dict(befehl='treppe_anlegen', geschoss='EG', steigungen=15, stufen=st)); a = s.sicht(o); s.assertEqual(len(a['treppen'][0]['stufen']), 14); s.assertAlmostEqual(a['treppen'][0]['stufen'][-1]['z'], 2.7 * 14 / 15, delta=.01)
+        b = next(k for k in a['bauteile'] if k['name'] == 'Boden DG'); s.assertTrue(b['guid']); s.tu(o, dict(befehl='dach_anlegen', geschoss='DG', von=[0, 0], nach=[7, 0], neigung=45, hoehe=1)); d = s.tu(o, dict(befehl='dach_anlegen', geschoss='DG', von=[0, 3], nach=[7, 3], neigung=45, hoehe=1)); a = s.sicht(o); s.assertEqual(len(a['dach']), 2)
+        r = next(r for r in a['raeume'] if r['geschoss'] == 'Dachgeschoss' and r['name'] == 'Küche'); s.assertAlmostEqual(r['hoehe'], 2.5, delta=.01); w = next(w for w in r['waende'] if w['seite'] == 'W'); s.assertEqual(len(w['profil']), 5); s.assertIn('außerhalb', s.tu(o, dict(befehl='einbau_anlegen', typ='steckdose', ort=w['code'], links=.1, hoehe=2), code=400)['fehler'])
+        s.tu(o, dict(befehl='dach_loeschen', guid=d)); r = next(r for r in s.sicht(o)['raeume'] if r['guid'] == r['guid'] and r['geschoss'] == 'Dachgeschoss'); s.assertGreater(r['hoehe'], 3.4)
+    def test_06_aussenwand_aussparung(s):
+        o = s.neu(dict(befehl='aussenwand_anlegen', geschoss='EG', punkte=[[0, 0], [8, 0], [8, 5], [5, 5], [5, 7], [0, 7]], dicke=.3)); s.assertEqual(len(s.sicht(o)['waende']), 6); s.tu(o, dict(befehl='raeume_erkennen', geschoss='EG')); a = s.sicht(o); r = a['raeume'][0]; s.assertAlmostEqual(r['flaeche'], 50 - 30 * .3 + 6 * .09 - 2 * .09, delta=.06)
+        s.tu(o, dict(befehl='aussparung_anlegen', raum=r['code'], punkte=[[.3, .3], [.9, .3], [.9, .8], [.3, .8]])); s.assertAlmostEqual(s.sicht(o)['raeume'][0]['flaeche'], r['flaeche'] - .3, delta=.02); s.assertIn('Loch', s.tu(o, dict(befehl='aussparung_anlegen', raum=r['code'], punkte=[[3, 3], [4, 3], [4, 4], [3, 4]]), code=400)['fehler']); s.tu(o, dict(befehl='raum_loeschen', code=r['code'], waende=True)); s.assertEqual(len(s.sicht(o)['raeume']), 0)
+    def test_07_objekte(s):
+        o = s.objekt(); s.v = 1; d = dict(name='Innenstation', kategorie='heizung', breite=.6, tiefe=.6, hoehe=1.9, anschluesse=[dict(name='Strom', gewerk='EL', x=0, y=.3, z=1.8), dict(name='Vorlauf', gewerk='HZ', x=.1, y=.3, z=1.9)]); g = s.tu(o, dict(befehl='objekt_anlegen', geschoss='KG', x=2, y=8, drehung=90, definition=d)); q = next(x for x in s.sicht(o)['objekte'] if x['guid'] == g)
+        s.assertEqual((q['x'], q['y'], q['drehung'], q['ueber'], len(q['anschluesse'])), (2, 8, 90, 0, 2)); st = next(x for x in q['anschluesse'] if x['name'] == 'Strom'); s.assertEqual(st['lage'], [1.7, 8.0, -.505]); h = s.tu(o, dict(befehl='objekt_anlegen', geschoss='KG', x=3, y=8, typ=q['typ'])); v = s.tu(o, dict(befehl='einbau_anlegen', typ='verteiler', ort='HK-W', links=1.2, hoehe=1.5)); l = s.tu(o, dict(befehl='verbinden', von=v, nach=st['guid']))
+        s.tu(o, dict(befehl='objekttyp_aendern', guid=q['typ'], definition=dict(hoehe=1.7))); s.assertEqual({x['hoehe'] for x in s.sicht(o)['objekte'] if x['typ'] == q['typ']}, {1.7}); s.tu(o, dict(befehl='objekt_aendern', guid=g, x=2.5)); e = next(x for x in s.sicht(o)['einbauten'] if x['guid'] == l); s.assertAlmostEqual(e['punkte'][-1][0], 2.2, places=3)
+        s.assertEqual(s.tu(o, dict(befehl='objekt_loeschen', guid=g), code=400)['anzahl'], 1); s.tu(o, dict(befehl='objekt_loeschen', guid=g, leitungen=True)); s.tu(o, dict(befehl='objekt_loeschen', guid=h)); s.tu(o, dict(befehl='objekttyp_loeschen', guid=q['typ']))
+        w = next(x for x in s.sicht(o)['objekte'] if 'Monoblock' in x['name']); s.tu(o, dict(befehl='objekt_aendern', guid=w['guid'], x=w['x'] + 1, drehung=90)); z = next(x for x in s.sicht(o)['objekte'] if x['guid'] == w['guid']); s.assertAlmostEqual(z['x'], w['x'] + 1, places=3); s.assertEqual(z['drehung'], 90); s.assertEqual(s.ruf('GET', f'objekte/{o}/aenderungen?von=1&bis={s.v}')[1]['geloescht'], [])
+    def test_08_verbinden(s):
+        o = s.objekt(); s.v = 1; v = s.tu(o, dict(befehl='einbau_anlegen', typ='verteiler', ort='HK-W', links=1.2, hoehe=1.5)); a = s.tu(o, dict(befehl='einbau_anlegen', typ='steckdose', ort='KZ-N', links=2.6, hoehe=.3)); s.tu(o, dict(befehl='kreis_anlegen', name='K1')); l = s.tu(o, dict(befehl='verbinden', von=v, nach=a, stromkreis='K1')); q = s.sicht(o); e = next(x for x in q['einbauten'] if x['guid'] == l); P = e['punkte']
+        s.assertGreater(max(p[2] for p in P), 2.8); s.assertEqual(P[0][2], -.805); s.assertEqual(next(x for x in q['einbauten'] if x['guid'] == a)['stromkreis'], 'K1'); s.assertIsNone(next(x for x in q['einbauten'] if x['guid'] == v)['stromkreis'])
+        for p, r in zip(P, P[1:]): s.assertTrue(abs(p[2] - r[2]) < .01 or math.hypot(p[0] - r[0], p[1] - r[1]) < .02, (p, r))                       # senkrecht oder waagrecht
+        s.assertEqual(s.bef(o, s.v, dict(befehl='verbinden', von=v, nach=a))[0], 409); s.tu(o, dict(befehl='einbau_verschieben', guid=a, links=2.9, hoehe=.5)); n = next(x for x in s.sicht(o)['einbauten'] if x['guid'] == l)['punkte']; s.assertAlmostEqual(n[-1][2] - P[-1][2], .2, places=3); s.assertIn('Verbindungen', s.tu(o, dict(befehl='einbau_loeschen', guid=a), code=400)['fehler']); s.tu(o, dict(befehl='leitung_aendern', guid=l, zone=.15)); s.tu(o, dict(befehl='einbau_loeschen', guid=a, leitungen=True)); s.assertEqual(len(s.sicht(o)['einbauten']), 1)
+    def test_09_punkte_fotos(s):
+        o = s.objekt(); s.v = 1; g = s.tu(o, dict(befehl='punkt_anlegen', titel='Höhe messen', art='messen', text='x' * 400, lage=[1, 2, .5], geschoss='EG', kamera=dict(p=[1, 2, 3]))); s.tu(o, dict(befehl='punkt_aendern', guid=g, status='erledigt', antwort='1,20')); p = s.sicht(o)['punkte'][0]; s.assertEqual((p['status'], p['antwort'], p['lage'], len(p['text']), p['kamera']), ('erledigt', '1,20', [1, 2, .5], 400, dict(p=[1, 2, 3])))
+        bild = b'\xff\xd8\xff\xe0' + b'0' * 200; c, r = s.ruf('POST', f'objekte/{o}/fotos', bild); s.assertEqual(c, 201); s.assertEqual(s.ruf('POST', f'objekte/{o}/fotos', b'<svg onload=1>')[0], 400); s.tu(o, dict(befehl='foto_anlegen', datei=r['datei'], ort='WO-S', name='Süd')); f = s.sicht(o)['fotos'][0]; s.assertEqual((f['ort'], f['name']), ('WO-S', 'Süd'))
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{s.port}/objekte/{o}/fotos/{r['datei']}", headers={'Authorization': 'Bearer ' + TOK})) as x: s.assertEqual((x.read(), x.headers['Content-Type']), (bild, 'image/jpeg'))
+        for b in ('../verlauf.jsonl', '..%2Fv000001.ifc', 'x.jpg'): s.assertEqual(s.ruf('GET', f'objekte/{o}/fotos/{b}')[0], 404)
+        s.tu(o, dict(befehl='foto_aendern', id=f['id'], entzerrung=dict(ecken=[[0, 1], [1, 1], [1, 0], [0, 0]]))); s.assertEqual(s.sicht(o)['fotos'][0]['entzerrung']['ecken'][1], [1, 1]); s.tu(o, dict(befehl='foto_loeschen', id=f['id'])); s.assertEqual(s.sicht(o)['fotos'], [])
+    def test_10_fremde_datei(s):
+        """IFC2x3 in Millimetern, ohne Raeume, weit weg vom Ursprung, mit Steckdose"""
+        import numpy as np; api = ifcopenshell.api.run; f = ifcopenshell.file(schema='IFC2X3'); import ifcopenshell.api.owner.settings as OS; pe = f.createIfcPerson(None, 'T'); og = f.createIfcOrganization(None, 'T'); u = f.createIfcPersonAndOrganization(pe, og); ap = f.createIfcApplication(og, '1', 'T', 'T'); alt = OS.get_user, OS.get_application; OS.get_user, OS.get_application = lambda x: u, lambda x: ap; s.addCleanup(lambda: (setattr(OS, 'get_user', alt[0]), setattr(OS, 'get_application', alt[1]))); p = api('root.create_entity', f, ifc_class='IfcProject', name='Fremd'); api('unit.assign_unit', f, length={'is_metric': True, 'raw': 'MILLIMETERS'}); c = api('context.add_context', f, context_type='Model'); b = api('context.add_context', f, context_type='Model', context_identifier='Body', target_view='MODEL_VIEW', parent=c)
+        si, ge, st = (api('root.create_entity', f, ifc_class=k, name=n) for k, n in (('IfcSite', 'G'), ('IfcBuilding', 'H'), ('IfcBuildingStorey', 'EG'))); st.Elevation = 0.0
+        for a, o in ((si, p), (ge, si), (st, ge)): api('aggregate.assign_object', f, products=[a], relating_object=o)
+        M = np.eye(4); M[:3, 3] = (560000, 5930000, 0); api('geometry.edit_object_placement', f, product=si, matrix=M)
+        def kiste(k, n, x0, y0, z0, x1, y1, z1):
+            e = api('root.create_entity', f, ifc_class=k, name=n); m = np.eye(4); m[:3, 3] = (560000 + (x0 + x1) / 2, 5930000 + (y0 + y1) / 2, z0); g = f.createIfcExtrudedAreaSolid(f.createIfcRectangleProfileDef('AREA', None, f.createIfcAxis2Placement2D(f.createIfcCartesianPoint((0., 0.)), None), (x1 - x0) * 1000., (y1 - y0) * 1000.), f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0., 0., 0.)), None, None), f.createIfcDirection((0., 0., 1.)), (z1 - z0) * 1000.); e.Representation = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(b, 'Body', 'SweptSolid', [g])]); api('spatial.assign_container', f, products=[e], relating_structure=st); api('geometry.edit_object_placement', f, product=e, matrix=m); return e
+        for q in ((0, 0, 0, 4, .2, 2.5), (0, 3, 0, 4, 3.2, 2.5), (0, .2, 0, .2, 3, 2.5), (3.8, .2, 0, 4, 3, 2.5)): kiste('IfcWallStandardCase', 'W', *q)
+        kiste('IfcFlowTerminal', 'Dose', 1, .2, .26, 1.08, .23, .34); c, r = s.ruf('PUT', 'objekte/fremd', f.to_string().encode()); s.assertEqual(c, 201, r); s.assertGreaterEqual(len(r['schritte']), 4, r['schritte']); a = s.sicht('fremd'); s.assertEqual([x['flaeche'] for x in a['raeume']], [10.08]); s.assertEqual(len(a['waende']), 4); s.assertLess(abs(a['waende'][0]['umriss'][0][0]), 50); s.v = 1
+        s.tu('fremd', dict(befehl='einbau_anlegen', typ='steckdose', ort=a['raeume'][0]['code'] + '-S', links=1, hoehe=.3)); s.tu('fremd', dict(befehl='oeffnung_anlegen', art='tuer', ort=a['raeume'][0]['code'] + '-N', links=1, breite=.9, hoehe=2)); b = s.ruf('GET', 'objekte/fremd/bericht')[1]; s.assertEqual(b['schema'], 'IFC4'); s.assertEqual({z['kategorie']: z['anzahl'] for z in b['zahlen']}['waende'], 4)
+        for x in (b'kein ifc', b'ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;'): s.assertEqual(s.ruf('PUT', 'objekte/murks', x)[0], 422)
+    def test_11_alte_zeichnung(s):
+        F = 'f1'; d = dict(format='strom-projekt', version=1, object=dict(name='Alt'), floor=dict(id=F, name='EG', heightM=2.5), rooms=[dict(id='a', name='Küche', roomType='room', wallThicknessM=.1, vertices=[dict(x=0, y=0), dict(x=4, y=0), dict(x=4, y=3), dict(x=0, y=3)]), dict(id='b', name='Bad', roomType='room', wallThicknessM=.1, vertices=[dict(x=4.1, y=0), dict(x=6, y=0), dict(x=6, y=3), dict(x=4.1, y=3)])], openings=[],
+            wallObjects=[dict(id='t1', roomId='a', edgeIndex=1, objectType='door', x=.5, y=.6, w=.3, h=.8, groupId='g'), dict(id='t2', roomId='b', edgeIndex=3, objectType='door', x=.5, y=.6, w=.3, h=.8, groupId='g'), dict(id='s', roomId='a', edgeIndex=0, objectType='socket', x=.25, y=.88, w=.02, h=.03, groupId='')], browserData=[dict(key=f'strom.floorplan.layers.{F}.list', json=[dict(id='o', name='OG', heightM=2.4, slabThicknessM=.2), dict(id='u', name='EG', heightM=2.5)]), dict(key=f'strom.floorplan.layers.{F}.roomAssignments', json=dict(a='u', b='u'))])
+        c, r = s.ruf('POST', 'objekte/alt/umwandeln', dict(name='Alt', projekt=d)); s.assertEqual(c, 201, r); a = s.sicht('alt'); s.assertEqual([(g['name'], g['okff']) for g in a['geschosse']], [('Erdgeschoss', 0), ('Obergeschoss', 2.7)]); s.assertEqual([x['flaeche'] for x in a['raeume']], [12.0, 5.7]); s.assertEqual(len(a['oeffnungen']), 1); s.assertEqual(a['einbauten'][0]['eigenschaften']['Hoehe'], .3); s.assertEqual(a['einbauten'][0]['eigenschaften']['Ort'], 'KÜ-N'); s.assertEqual(s.ruf('POST', 'objekte/alt2/umwandeln', dict(projekt=dict(format='x')))[0], 400)
 
 if __name__ == '__main__': unittest.main()
