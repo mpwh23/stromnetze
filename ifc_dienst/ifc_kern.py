@@ -115,13 +115,14 @@ def _aus_form(k):
 
 # ---------------------------------------------------------------- Raeume und Wandkuerzel
 def raumgrundriss(space, s=None, netz=None):
-    v, fc = netz or _netz(space, s or _einst()); z0 = v[:, 2].min(); teile = []
+    v, fc = netz or _netz(space, s or _einst()); z0 = v[:, 2].min(); teile = []; roh = []
     for a, b, c in fc:
         t = v[[a, b, c]]
         if (abs(t[:, 2] - z0) < 1e-4).all():
             p = Polygon(t[:, :2])
-            if p.area > 1e-9: teile.append(p.buffer(0.0025, join_style=2))      # Fugen bis 5 mm schliessen
+            if p.area > 1e-9: roh.append(p); teile.append(p.buffer(0.0025, join_style=2))      # Fugen bis 5 mm schliessen
     g = unary_union(teile).buffer(-0.0025, join_style=2).simplify(0.002)
+    if g.is_empty and teile: g = unary_union([p.buffer(0.0025, join_style=3) for p in roh]).buffer(-0.0025, join_style=3).simplify(0.002)      # spitze Dreiecke schraeger Waende
     if g.geom_type != 'Polygon': g = max(g.geoms, key=lambda p: p.area)
     return orient(g, 1.0), float(z0)
 
@@ -153,8 +154,9 @@ from ifc_objekte import KAT, Objekte, kategorie
 from ifc_bauteil import Bauteil
 from ifc_modelle import Modelle
 from ifc_netz import Netz
+from ifc_stand import Stand
 
-class Modell(Zeichnen, Objekte, Bauteil, Modelle, Netz, Bau):
+class Modell(Zeichnen, Objekte, Bauteil, Modelle, Netz, Stand, Bau):
     def __init__(s, pfad=None, daten=None, ifc=None):
         try:
             s.f = ifc or (ifcopenshell.open(pfad) if pfad else ifcopenshell.file.from_string(daten.decode('utf-8', 'replace') if isinstance(daten, bytes) else daten))
@@ -276,7 +278,7 @@ class Modell(Zeichnen, Objekte, Bauteil, Modelle, Netz, Bau):
                  name=next((x.Name or x.LongName for x in s.f.by_type('IfcProject')), None), nord=list(s.nord), eigen=s.P == 'Strom', treppen=[], dach=[], bauteile=[],
                  oeffnungen=[], einbauten=[q for q in (s.einbau(e) for e in s.f.by_type('IfcElement')) if q],
                  gewerke=[dict(guid=g.GlobalId, kuerzel=g.ObjectType, name=g.Name) for g in s.f.by_type('IfcDistributionSystem') if g.is_a() == 'IfcDistributionSystem'],
-                 stromkreise=[s.kreis(k) for k in s.f.by_type('IfcDistributionCircuit')], verteiler=s.verteiler(), koerper=[], objekte=s._objektliste(), objekttypen=[dict(guid=x.GlobalId, anzahl=len(U.get_types(x)), definition=s._typdef(x)) for x in s._objekttypen()], punkte=s._punkteliste(), fotos=s._fotoliste(), annahmen=s._annahmenliste(), modelle=s._modellliste(), zuteil=s._zuteil(), netz=s._netzsicht())
+                 stromkreise=[s.kreis(k) for k in s.f.by_type('IfcDistributionCircuit')], verteiler=s.verteiler(), koerper=[], objekte=s._objektliste(), objekttypen=[dict(guid=x.GlobalId, anzahl=len(U.get_types(x)), definition=s._typdef(x)) for x in s._objekttypen()], punkte=s._punkteliste(), fotos=s._fotoliste(), annahmen=s._annahmenliste(), modelle=s._modellliste(), zuteil=s._zuteil(), netz=s._netzsicht(), staende=s._standliste(), zeiten=s._zeiten())
         for e in s.f.by_type('IfcDoor') + s.f.by_type('IfcWindow'):
             if not s.heil(e): continue
             v, _ = s.netz(e); lo, hi = v.min(0), v.max(0); c = stock_von(e)
@@ -315,7 +317,7 @@ class Modell(Zeichnen, Objekte, Bauteil, Modelle, Netz, Bau):
                     p = U.get_psets(e, psets_only=True); gr = [r.RelatingGroup for r in e.HasAssignments if r.is_a('IfcRelAssignsToGroup')]
                     wirt = next((r.RelatingOpeningElement.VoidsElements[0].RelatingBuildingElement.GlobalId for r in getattr(e, 'FillsVoids', ()) if r.RelatingOpeningElement.VoidsElements), None)
                     a['koerper'].append(dict(guid=e.GlobalId, klasse=e.is_a(), name=e.Name, geschoss=c.Name if c else None, herkunft=(p.get(s.P) or p.get(s.PSET) or {}).get('Herkunft'), annahme=(p.get(s.P) or {}).get('Annahme'),
-                                             gruppen=[g.GlobalId for g in gr], farbe=s.form(e)[2], **({'farben': s.form(e)[2].teile} if getattr(s.form(e)[2], 'teile', None) else {}), einbau=s.PSET in p, kat=kategorie(e, s.PSET in p and not e.is_a('IfcFlowSegment')), wirt=wirt, v=[_r(x) for x in v.ravel()], f=[int(i) for i in fc.ravel()]))
+                                             gruppen=[g.GlobalId for g in gr], farbe=s.form(e)[2], **({'farben': s.form(e)[2].teile} if getattr(s.form(e)[2], 'teile', None) else {}), **({'fein': True} if len(fc) > 1500 else {}), einbau=s.PSET in p, kat=kategorie(e, s.PSET in p and not e.is_a('IfcFlowSegment')), wirt=wirt, v=[_r(x) for x in v.ravel()], f=[int(i) for i in fc.ravel()]))
             for r in s.raeume.values():
                 v, fc = s.netz(r['ifc'])
                 a['koerper'].append(dict(guid=r['ifc'].GlobalId, klasse='IfcSpace', name=f"{r['code']} {r['name']}", geschoss=r['geschoss'], herkunft=None, annahme=None, gruppen=[], farbe=[0.95, 0.85, 0.45, 0.75], einbau=False, kat='raeume', wirt=None, v=[_r(x) for x in v.ravel()], f=[int(i) for i in fc.ravel()]))
@@ -675,10 +677,10 @@ class Modell(Zeichnen, Objekte, Bauteil, Modelle, Netz, Bau):
         if 'Anschlag_X' in p: s._pset(e, s.P, {k: _r(p[k] + t[0 if k.endswith('X') else 1]) for k in ('Anschlag_X', 'Anschlag_Y', 'Offen_X', 'Offen_Y')})
         s._pset(e, s.P + '_Notiz', dict(Notiz=f'verschoben um {um:.3f} m nach {SEITE_NAME[ri]}', Datum=datetime.date.today().isoformat())); return e.GlobalId
 
-    BEFEHLE = (*Bau.BAU, *Zeichnen.ZEICHNEN, *Objekte.OBJEKTE, *Bauteil.BAUTEIL, *Modelle.MODELLE, *Netz.NETZ, 'kreis_aendern', 'kreis_loeschen', 'schutz_anlegen', 'schutz_loeschen', 'leitung_auto', 'raum_aendern', 'notiz_setzen', 'oeffnung_verschieben', 'einbau_anlegen', 'einbau_verschieben', 'einbau_aendern', 'einbau_mass', 'einbau_loeschen', 'kreis_anlegen', 'kreis_zuordnen', 'leitung_anlegen')
+    BEFEHLE = (*Bau.BAU, *Zeichnen.ZEICHNEN, *Objekte.OBJEKTE, *Bauteil.BAUTEIL, *Modelle.MODELLE, *Netz.NETZ, *Stand.STAND, 'kreis_aendern', 'kreis_loeschen', 'schutz_anlegen', 'schutz_loeschen', 'leitung_auto', 'raum_aendern', 'notiz_setzen', 'oeffnung_verschieben', 'einbau_anlegen', 'einbau_verschieben', 'einbau_aendern', 'einbau_mass', 'einbau_loeschen', 'kreis_anlegen', 'kreis_zuordnen', 'leitung_anlegen')
     def befehl(s, b):
         if not isinstance(b, dict) or b.get('befehl') not in s.BEFEHLE: raise Fehler('Befehl unbekannt', moeglich=list(s.BEFEHLE))
-        s._gesperrt(b); vor = {e.id() for e in s.f.by_type('IfcElement')}; g = getattr(s, b['befehl'])(b); s._netz_aufraeumen(); s._neue_zuordnen(vor, b); s._formen.pop(g, None); s._sicht = None; s._warte = []; return g
+        s._gesperrt(b); vor = {e.id() for e in s.f.by_type('IfcElement')}; fertig, g = s._im_stand(b) if b.get('baustand') else (False, None); g = g if fertig else getattr(s, b['befehl'])(b); s._netz_aufraeumen(); s._neue_zuordnen(vor, b); b.get('baustand') and s._neue_im_stand(vor, b); s._formen.pop(g, None); s._sicht = None; s._warte = []; return g
 
     def pruefen(s):
         lg = ifcopenshell.validate.json_logger(); ifcopenshell.validate.validate(s.f, lg)
@@ -854,6 +856,7 @@ class Ablage:
                 l = z.infolist()
                 if len(l) > 5000 or sum(i.file_size for i in l) > 600 * 1024 * 1024: raise Fehler('Das Archiv ist zu groß', 413)
                 n = [i for i in l if i.filename.lower().endswith('.ifc')]
+                if any(i.filename == 'inhalt.json' for i in l): raise Fehler('Das ist eine Sicherung mehrerer Projekte. Bitte unter „Sicherungen“ einspielen.', 422)
                 if not n: raise Fehler('Im Archiv ist keine IFC-Datei', 422)
                 a = next((i for i in l if i.filename == 'ansichten.json'), None)
                 return z.read(max(n, key=lambda i: i.file_size)), [z.read(i) for i in l if re.fullmatch(r'fotos/[0-9a-f]{16,64}\.(jpg|png|webp)', i.filename)], json.loads(z.read(a)) if a else None

@@ -2,12 +2,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import StromIcon from '../../components/StromIcon'
 import { ANSICHT, Szene, type Darstellung, type Kamera, type Messung, type Schnitt, type Treffer, type Werkzeug } from './Szene'
-import { hinweistext, ansichten as ladeAnsichten, ansichtenSpeichern, GEWERK, gemerkt, KATEGORIE, klasseName, m2, merken, modellVon, SEITE, stelleFinden, type Kategorie, type Punkt, type Aenderungen, type Ansicht, type Koerper, type Punkt3, type Sicht, type Stelle } from './api'
+import { hinweistext, ansichten as ladeAnsichten, ansichtenSpeichern, BAUFARBE, GEWERK, gemerkt, KATEGORIE, klasseName, m2, merken, modellVon, SEITE, stelleFinden, type Kategorie, type Punkt, type Aenderungen, type Ansicht, type Koerper, type Punkt3, type Sicht, type Stelle } from './api'
 
 type Props = {
   sicht: Sicht; aktiv: boolean; auswahl: string[]; setAuswahl: (g: string[]) => void; vergleich: { von: number; d: Aenderungen } | null; onVergleichEnde: () => void
   onStelle: (s: Stelle) => void; onFehler: (t: string) => void; zeigGuid: { guid: string[]; nr: number } | null; rechts: React.ReactNode; rechtsAuf: () => void; onSzene: (s: Szene | null) => void; still: boolean; onPunkt: (p: { lage: Punkt3; guid?: string; kamera: Kamera }) => void; onMarke: (g: string) => void; zeigPunkt: { p: Punkt; nr: number } | null; zurWand: (c: string) => void; zumPlan: (g: string) => void
-  blass: Set<string>; luft: { guid: string; a: Punkt3; b: Punkt3; farbe: string }[]      // STROM185
+  bauvergleich: { neu: Set<string>; weg: Set<string> } | null; blass: Set<string>; luft: { guid: string; a: Punkt3; b: Punkt3; farbe: string }[]      // STROM185
 }
 type BaumArt = 'geschoss' | 'klasse' | 'raum' | 'gewerk' | 'modell'
 type Farbe = 'material' | 'klasse' | 'geschoss' | 'gewerk' | 'herkunft' | 'modell' | 'vergleich'
@@ -73,13 +73,14 @@ export default function Viewer3D(p: Props) {
     return l
   }, [farbe, sicht])
   const farbeVon = useCallback((k: Koerper): string | null => {
+    if (p.bauvergleich) return p.bauvergleich.neu.has(k.guid) ? BAUFARBE.neu : p.bauvergleich.weg.has(k.guid) ? BAUFARBE.weg : BAUFARBE.da      // STROM186
     if (farbe === 'material') return null
     if (farbe === 'vergleich') { const d = p.vergleich?.d; return d?.neu.some((x) => x.guid === k.guid) ? '#16a34a' : d?.geaendert.some((x) => x.guid === k.guid) ? '#f59e0b' : '#dfe3e8' }
     if (k.klasse === 'IfcSpace') return '#cbd5e1'
     if (farbe === 'gewerk') { const w = sicht.gewerke.find((g) => k.gruppen.includes(g.guid)); return w ? GEWERK[w.kuerzel] ?? '#111827' : '#e5e7eb' }
     if (farbe === 'modell') return sicht.modelle.find((m) => m.guid === modellVon(sicht, k.guid))?.farbe ?? '#e5e7eb'
     return legende.get(farbe === 'klasse' ? klasseName(k.klasse) : farbe === 'geschoss' ? k.geschoss ?? '' : herkunftVon(k)) ?? '#e5e7eb'
-  }, [farbe, legende, sicht, p.vergleich])
+  }, [farbe, legende, sicht, p.vergleich, p.bauvergleich])
 
   useEffect(() => {
     if (!halter.current) return

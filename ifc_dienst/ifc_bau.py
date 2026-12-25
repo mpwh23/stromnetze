@@ -112,7 +112,7 @@ class Bau:
         if not c or not c.is_a('IfcBuildingStorey'): raise _fehler(f'{e.Name} gehört zu keinem Geschoss')
         return c
     def _stockraeume(s, st): return [r for r in s.raeume.values() if r['geschoss'] == st.Name]
-    def _bauteile(s, st, klassen): return [e for k in klassen for e in s.f.by_type(k) if e.Representation and getattr(stock_von(e), 'Name', None) == st.Name]
+    def _bauteile(s, st, klassen): return [e for k in klassen for e in s.f.by_type(k) if e.Representation and getattr(stock_von(e), 'Name', None) == st.Name and not (k == 'IfcWall' and s._nur_ansicht(e))]
 
     def _decke(s, st):
         """Hoehenverlauf der Decke ueber y, wenn das Geschoss Dachschraegen hat, sonst None"""
@@ -437,11 +437,12 @@ class Bau:
         for e, a in s._koerper_flaeche: s._pset(e, s.P, dict(Flaeche_Modell=a))
         s._raeume = None; s._nachfuehren(eb); return w.GlobalId
 
-    def wand_loeschen(s, b):
+    def wand_loeschen(s, b, behalten=False):
         w = s._wand(b.get('guid')); st = s._stock(w); p, z0, zo = s._umriss(w); s._innen(w, p, st, 'löschen'); eb = s._einbauten_bei(st); ra = s._stockraeume(st)
         nah = [r for r in ra if r['poly'].distance(p) < TOL and r['poly'].buffer(TOL).intersection(p).area > 0.004]
         halb = zo - z0 < 1.9 and not nah
-        an = [e.Name for e, q in eb if 'Abstand_links' in q and Point(*PL.get_local_placement(e.ObjectPlacement)[:2, 3]).distance(p) < TOL + 0.005]
+        an = [e for e, q in eb if 'Abstand_links' in q and Point(*PL.get_local_placement(e.ObjectPlacement)[:2, 3]).distance(p) < TOL + 0.005]
+        if an: da = s._da(); alt = [e for e in an if not da(e.GlobalId)]; eb = [x for x in eb if x[0] not in alt]; an = [e.Name for e in an if e not in alt]      # nur in anderen Baustaenden vorhanden
         if an and not halb: raise _fehler('An der Wand sitzen noch Einbauten: ' + ', '.join(an[:6]) + '. Bitte zuerst versetzen oder löschen.')
         s._beginn(); fest = unary_union([s._umriss(e)[0] for e in s._bauteile(st, ['IfcWall', 'IfcChimney', 'IfcColumn']) if e != w])
         if nah:
@@ -453,11 +454,14 @@ class Bau:
             if q is None or t[0].interiors and sum(Polygon(i).area for i in t[0].interiors) >= 0.01: raise _fehler('Der Raum hätte danach ein Loch in der Mitte. Das kann die App noch nicht.')
             weg = [r for r in verb if r is not gross]; s._pruefe_lage(st, {}, {gross['code']: q, **{r['code']: None for r in weg}}, weg=(w,)); s._raum_setzen(gross, q, st)
         else: weg = []
-        for h in list(w.HasOpenings):
+        for h in () if behalten else list(w.HasOpenings):
             o = h.RelatedOpeningElement
             for x in list(o.HasFillings): s._veraendert(x.RelatedBuildingElement); api('root.remove_product', s.f, product=x.RelatedBuildingElement)
             api('feature.remove_feature', s.f, feature=o)
-        g = w.GlobalId; s._veraendert(w); api('root.remove_product', s.f, product=w); s._anwenden(None)
+        g = w.GlobalId; s._veraendert(w)
+        if behalten: s._pset(w, 'Strom_Bauzeit', dict(Nur_Ansicht=True))      # STROM186: bleibt in frueheren Baustaenden sichtbar
+        else: api('root.remove_product', s.f, product=w)
+        s._anwenden(None)
         for r in weg: s._veraendert(r['ifc']); api('root.remove_product', s.f, product=r['ifc'])
         s._raeume = None; s._nachfuehren(eb); return g
 

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Tests: python3 -m unittest -v   (IFC_TESTMODELL = Pfad zum Hausmodell)"""
-import json, math, os, shutil, tempfile, threading, unittest, urllib.error, urllib.request
+import datetime, json, math, os, shutil, tempfile, threading, unittest, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer
 import ifcopenshell, ifcopenshell.api
 import ifc_kern as K
@@ -12,7 +12,7 @@ HAUS = os.environ.get('IFC_TESTMODELL', '415_Haus_Stufe2.ifc'); TOK = 'test-toke
 class Basis(unittest.TestCase):
     @classmethod
     def setUpClass(c):
-        c.d = tempfile.mkdtemp(); c.a = K.Ablage(c.d); c.srv = ThreadingHTTPServer(('127.0.0.1', 0), mache_dienst(c.a, TOK)); c.port = c.srv.server_address[1]
+        c.d = tempfile.mkdtemp(); c.a = K.Ablage(c.d + '/objekte'); c.srv = ThreadingHTTPServer(('127.0.0.1', 0), mache_dienst(c.a, TOK)); c.port = c.srv.server_address[1]
         threading.Thread(target=c.srv.serve_forever, daemon=True).start()
         with open(HAUS, 'rb') as h: c.roh = h.read()
     @classmethod
@@ -37,7 +37,7 @@ class Dienst(Basis):
         codes = [w['code'] for r in a['raeume'] for w in r['waende']]; s.assertEqual(len(codes), len(set(codes)))
         for r in a['raeume']:                                        # Umriss: Raum muss auf der richtigen Seite liegen
             for w in r['waende']: s.assertAlmostEqual(math.dist(w['links'], w['rechts']), w['laenge'], 2)
-        s.assertEqual(s.ruf('GET', f'objekte/{o}/ansicht', kopf={'If-None-Match': f'"{o}-1-185"'})[0], 304)
+        s.assertEqual(s.ruf('GET', f'objekte/{o}/ansicht', kopf={'If-None-Match': f'"{o}-1-186"'})[0], 304)
     def test_03_steckdose_lage(s):
         o = s.objekt(); c, r = s.ruf('POST', f'objekte/{o}/befehle', dict(basis=1, text='HK-N · Doppelsteckdose · 1,20 von links · Höhe 1,10 · Aufputz')); s.assertEqual(c, 200, r)
         e = s.ruf('GET', f'objekte/{o}/ansicht')[1]['einbauten'][0]
@@ -101,7 +101,7 @@ class Dienst(Basis):
         o = s.objekt(); s.assertEqual(s.ruf('POST', f'objekte/{o}/import?basis=1', b'kein ifc')[0], 422); s.assertEqual(s.ruf('PUT', 'objekte/..%2f..%2fetc', s.roh)[0], 400)
         s.assertEqual(s.ruf('POST', f'objekte/{o}/befehle', b'{kaputt')[0], 400); s.assertEqual(s.ruf('GET', f'objekte/{o}/ifc?version=77')[0], 404); s.assertEqual(s.ruf('GET', 'objekte/gibtsnicht/ansicht')[0], 404)
         s.assertEqual(s.ruf('POST', f'objekte/{o}/befehle', dict(basis=1, befehle=['x']))[0], 400)
-        s.assertEqual([x for x in os.listdir(os.path.join(s.d, o)) if x.endswith('.tmp')], [])
+        s.assertEqual([x for x in os.listdir(os.path.join(s.d, "objekte", o)) if x.endswith('.tmp')], [])
     def test_15_gleichzeitig(s):
         o = s.objekt(); erg = []; g = dict(befehl='einbau_anlegen', typ='schalter', ort='WE-S', links=1, hoehe=1)
         th = [threading.Thread(target=lambda i=i: erg.append(s.bef(o, 1, dict(g, links=1 + i / 10))[0])) for i in range(4)]; [t.start() for t in th]; [t.join() for t in th]
@@ -400,6 +400,42 @@ class Erweitert(Basis):
         s.tu(n, B('netz_abnehmen', guid=wm)); v = s.sicht(n); k = next(k for k in v['netz']['kanten'] if k['nach'] == wm); s.assertEqual((k['nach_an'], k['von']), ('Strom', l2)); s.assertIsNone(next((o for o in v['objekte'] if o['guid'] == wm), None))
         s.tu(n, B('einbau_loeschen', guid=uv), code=400); s.tu(n, B('netz_loeschen', guid=uv)); v = s.sicht(n); s.assertEqual((v['netz']['kanten'], v['verteiler']), ([], [])); s.assertEqual([x['name'] for x in v['einbauten'] if x['punkte']], ['Abzweigdose Klemme 1 – Meine Dose']); s.assertEqual(s.a.modell(n).pruefen(), [])
         g = s.tu(n, B('netz_aufnehmen', befehle=[N(typ='hausanschluss_wasser'), N(typ='wasserfilter'), V('#0', '#1', art='rohr')])); s.assertEqual(len(s.sicht(n)['netz']['kanten']), 1); s.tu(n, B('netz_lage', lagen={g[0]: dict(wasser=[1, 2])})); s.tu(n, B('netz_lage', lagen={g[0]: dict(quatsch=[1, 2])}), code=400)
+
+
+class Ausbau(Basis):
+    """STROM186: Baustaende, Formen aus 3D-Dateien, Sicherungen"""
+    tu, sicht = Erweitert.tu, Erweitert.sicht
+    def ifc(s, n, stand): return K.Modell(daten=s.ruf('GET', f'objekte/{n}/ifc?baustand={stand}')[1])
+    def test_1_baustaende(s):
+        n = s.objekt(); B = lambda b, **k: dict(befehl=b, **k); S = dict(name='Sofa', kategorie='moebel', breite=2, tiefe=.9, hoehe=.8)
+        s.tu(n, B('baustaende_vorschlagen', baujahr=1970)); v = s.sicht(n); st = {x['name']: x for x in v['staende']}; s.assertEqual([x['jahr'] for x in v['staende']][0], 1970); s.assertIn('Dachausbau 2008', st); s.assertGreater(st['Dachausbau 2008']['neu'], 2); g = {k: x['guid'] for k, x in st.items()}
+        s.tu(n, B('baustand_anlegen', name='Dachausbau 2008'), code=409); so = s.tu(n, B('objekt_anlegen', definition=S, geschoss='EG', x=3, y=8))[0]; p = s.tu(n, B('baustand_anlegen', name='Idee', geplant=True))[0]; r0 = [(x['code'], x['flaeche']) for x in v['raeume']]
+        alt = g['Baujahr 1970']; wand = s.tu(n, B('wand_anlegen', geschoss='EG', von=[2, 6.6], nach=[2, 9], dicke=.1, baustand=p))[0]; v = s.sicht(n); s.assertEqual([(x['code'], x['flaeche']) for x in v['raeume']], r0); s.assertEqual(v['zeiten'][wand], dict(ab=p))
+        neu = s.tu(n, B('objekt_aendern', guid=so, x=4, baustand=p))[0]; v = s.sicht(n); o = {x['guid']: x for x in v['objekte']}; s.assertNotEqual(neu, so); s.assertAlmostEqual(o[so]['x'], 3, 2); s.assertAlmostEqual(o[neu]['x'], 4, 2); s.assertEqual(v['zeiten'][so], dict(abbruch=[p])); s.tu(n, B('objekt_aendern', guid=neu, x=4.2, baustand=p)); s.assertEqual(len(s.sicht(n)['objekte']), len(v['objekte']))
+        s.tu(n, B('wand_dicke', guid=v['waende'][0]['guid'], dicke=.2, baustand=p), code=400); frueher = s.tu(n, B('objekt_anlegen', definition=S, geschoss='OG', x=3, y=8, baustand=alt))[0]; z = s.sicht(n)['zeiten'][frueher]; s.assertEqual(z['ab'], alt); s.assertEqual(z['bis'], v['staende'][1]['guid'])
+        m = s.ifc(n, p); da = {e.GlobalId for e in m.f.by_type('IfcElement')}; s.assertTrue({wand, neu} <= da and so not in da and frueher not in da); s.assertEqual(m.pruefen(), []); m = s.ifc(n, alt); da = {e.GlobalId for e in m.f.by_type('IfcElement')}; s.assertTrue(frueher in da and wand not in da); s.assertEqual(m.pruefen(), [])
+        s.tu(n, B('baustand_ausfuehren', guid=p, jahr=2027)); v = s.sicht(n); s.assertEqual(v['staende'][-1]['name'], 'Idee'); s.assertFalse(v['staende'][-1]['geplant']); s.assertEqual(v['zeiten'][so], dict(bis=p)); s.assertIn(wand, [w['guid'] for w in v['waende']]); s.assertEqual(s.a.modell(n).pruefen(), [])
+        q0 = s.tu(n, B('baustand_anlegen', name='Q0', geplant=True))[0]; tw = next(w for w in v['waende'] if len(w['oeffnungen']) == 1 and not w['aussen']); s.tu(n, B('wand_loeschen', guid=tw['guid'], baustand=q0)); self_z = s.sicht(n)['zeiten']; s.assertEqual(self_z[tw['oeffnungen'][0]]['abbruch'], [q0]); s.tu(n, B('baustand_loeschen', guid=q0))
+        q = s.tu(n, B('baustand_anlegen', name='Q', geplant=True))[0]; iw = next(w for w in v['waende'] if w['name'] == 'Innenwand KG-02'); s.tu(n, B('wand_loeschen', guid=iw['guid'], baustand=q)); s.assertIn(iw['guid'], [w['guid'] for w in s.sicht(n)['waende']]); k = len(v['raeume']); s.tu(n, B('baustand_ausfuehren', guid=q, jahr=2028)); v = s.sicht(n); s.assertEqual(len(v['raeume']), k - 1); s.assertEqual(v['zeiten'][iw['guid']]['bis'], q); s.assertIn(iw['guid'], [w['guid'] for w in v['waende']]); s.assertEqual(s.a.modell(n).pruefen(), [])
+        r = next(x for x in v['raeume'] if x['geschoss'] == v['geschosse'][0]['name'] and not x['treppe']); s.tu(n, B('einbau_anlegen', typ='steckdose', ort=r['waende'][0]['code'], links=.3, hoehe=.3)); s.assertIsInstance(s.a.modell(n)._da(), type(lambda: 0))
+        s.tu(n, B('baustand_setzen', guids=[so], ab='')); s.tu(n, B('baustand_loeschen', guid=g['Dachausbau 2008'])); s.assertEqual(s.a.modell(n).pruefen(), [])
+    def test_2_netzform(s):
+        n = s.objekt(); B = lambda b, **k: dict(befehl=b, **k); v = [0, 0, 0, 1000, 0, 0, 0, 500, 0, 0, 0, 800]; f = [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]; D = dict(name='Form', kategorie='moebel', breite=1, tiefe=.5, hoehe=.8, netze=[dict(farbe='#ff0000', v=v, f=f), dict(farbe='#0000ff', durchsichtig=.5, v=[x + 100 for x in v], f=f)])
+        a = s.tu(n, B('objekt_anlegen', definition=D, geschoss='EG', x=3, y=8))[0]; x = s.sicht(n); t = x['objekttypen'][-1]; d = t['definition']; s.assertNotIn('netze', d); s.assertEqual(d['netzmass'], [1.1, .6, .9]); k = next(q for q in x['koerper'] if q['guid'] == a); s.assertEqual([q[4] for q in k['farben']], [4, 4])
+        b = s.tu(n, B('objekt_anlegen', typ=t['guid'], geschoss='EG', x=4, y=8, drehung=90))[0]; s.assertEqual(len(s.a.modell(n).f.by_type('IfcTriangulatedFaceSet')), 2); s.tu(n, B('objekt_aendern', guid=b, definition=dict(d, breite=2.2))); o = {q['guid']: q for q in s.sicht(n)['objekte']}; s.assertAlmostEqual(o[b]['breite'], 2.2, 2); s.assertAlmostEqual(o[a]['breite'], 1, 1); s.tu(n, B('objekt_loeschen', guid=a, typ_auch=True)); s.assertEqual(s.a.modell(n).pruefen(), []); s.sicht(n)
+        s.assertEqual(s.ruf('POST', f'objekte/{n}/befehle', dict(basis=s.a.aktuell(n), befehle=[B('objekt_anlegen', definition=dict(D, netze=[dict(v=v, f=[0, 1, 9])]), geschoss='EG', x=3, y=8)]))[0], 400)
+        e = s.sicht(n)['modelle'][1]['guid']; c, teil = s.ruf('GET', f'objekte/{n}/ifc?modell={e}'); m = s.objekt(); c, r = s.ruf('POST', f'objekte/{m}/teilmodell?name=E', teil); s.assertEqual(c, 201, r); s.assertEqual(len([q for q in s.sicht(m)['koerper'] if q['guid'] == b and q.get('farben')]), 1)
+    def test_3_sicherung(s):
+        import sicherung as S
+        n = s.objekt(); c, b = s.ruf('POST', 'sicherung-alle', dict(zeichnungen=dict(alt=dict(rooms=[1])), )); s.assertEqual(c, 200); d = S.lesen(b); s.assertIn(n, [o['id'] for o in d['objekte']]); s.assertIn('zeichnung', [o['art'] for o in d['objekte']])
+        c, r = s.ruf('PUT', 'sicherungen', b); s.assertEqual(c, 201, r); s.assertEqual(s.ruf('PUT', 'sicherungen', b'x')[0], 422); c, l = s.ruf('GET', 'sicherungen'); s.assertEqual(l[0]['datei'], r['datei']); c, x = s.ruf('POST', f'objekte/zurueck1/aus-sicherung', dict(sicherung=r['datei'], objekt=n)); s.assertEqual(c, 201, x); s.assertEqual(len(s.sicht('zurueck1')['raeume']), len(s.sicht(n)['raeume']))
+        s.assertEqual(s.ruf('POST', f'objekte/zurueck1/aus-sicherung', dict(sicherung=r['datei'], objekt=n))[0], 409); s.assertEqual(s.ruf('GET', 'sicherungen/..%2Fsitzungen.json')[0], 404); s.assertEqual(s.ruf('GET', f"sicherungen/{r['datei']}?objekt=alt")[1], dict(rooms=[1])); s.assertEqual(s.ruf('PUT', 'objekte/x2', b)[0], 422)
+        m = s.objekt(); q = os.path.join(os.path.dirname(s.a.w), 'sicherungen', S.ablegen(os.path.dirname(s.a.w), S.packen(s.a.w), 'hand')); k = S.teil(q, [m]); s.assertEqual([x['id'] for x in S.lesen(k)['objekte']], [m]); s.assertNotIn(n.encode(), k)
+        t, a = S.automatisch(c_d := os.path.dirname(s.a.w)); s.assertTrue(a); s.assertIn('nichts', S.automatisch(c_d)[0])
+        o = os.path.join(c_d, 'sicherungen')
+        for i in range(120):
+            z = datetime.datetime(2026, 1, 1) + datetime.timedelta(days=2 * i); shutil.copy(os.path.join(o, a), os.path.join(o, f'auto_{z:%Y%m%d-%H%M%S}.zip'))
+        S.aufraeumen(c_d); k = len([x for x in os.listdir(o) if x.startswith('auto')]); s.assertTrue(18 <= k <= 34, k)
 
 
 if __name__ == '__main__': unittest.main()

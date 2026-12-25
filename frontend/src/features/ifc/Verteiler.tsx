@@ -1,23 +1,26 @@
 // STROM182_IFC_VERTEILER: Verteiler mit Reihen und Schutzgeraeten, Stromkreise und Zuordnung.
 import { useMemo, useState } from 'react'
+import StromIcon from '../../components/StromIcon'
+import Beschriftung from './Beschriftung'
 import { m2, TYPNAME, zahl, type Befehl, type Geraet, type Kreis, type Sicht, type Verteilung } from './api'
 
-type Props = { sicht: Sicht; befehl: (l: Befehl[], was: string) => Promise<string[] | null>; arbeitet: boolean; zeig: (g: string[]) => void; erfassen: () => void }
+type Props = { projekt: string; sicht: Sicht; befehl: (l: Befehl[], was: string) => Promise<string[] | null>; arbeitet: boolean; zeig: (g: string[]) => void; erfassen: () => void }
 const TE = 12
 const z = (g: Geraet, k: string, d = 1) => Number(g.eigenschaften[k] ?? d)
 const beschriftung = (g: Geraet) => { const e = g.eigenschaften; const a = String(e.Art ?? g.art); return a === 'LS' ? `${e.Kennlinie ?? ''}${e.Nennstrom_A ?? ''}` : a === 'FI' || a === 'FI/LS' ? `${e.Nennstrom_A ? `${e.Nennstrom_A} A` : ''}${e.Fehlerstrom_mA ? ` ${e.Fehlerstrom_mA} mA` : ''}`.trim() : e.Nennstrom_A ? `${e.Nennstrom_A} A` : '' }
 
 export default function Verteiler(p: Props) {
-  const { sicht, befehl } = p; const [neu, setNeu] = useState<{ v: string; reihe: number; platz: number } | null>(null); const [wahl, setWahl] = useState<string | null>(null); const [kreis, setKreis] = useState<Kreis | 'neu' | null>(null)
+  const { sicht, befehl } = p; const [neu, setNeu] = useState<{ v: string; reihe: number; platz: number } | null>(null); const [wahl, setWahl] = useState<string | null>(null); const [kreis, setKreis] = useState<Kreis | 'neu' | null>(null); const [druck, setDruck] = useState<string | null>(null)
   const schutz = useMemo(() => new Map(sicht.verteiler.flatMap((v) => v.geraete.map((g) => [g.guid, { v, g }] as const))), [sicht]); const kreisVon = useMemo(() => new Map(sicht.stromkreise.filter((k) => k.schutz).map((k) => [k.schutz!, k])), [sicht])
   const offen = sicht.einbauten.filter((e) => e.gewerk === 'EL' && !e.stromkreis && !e.punkte && !['verteiler', 'stromzaehler'].includes(String(e.eigenschaften.Typ)))
   const g = wahl ? schutz.get(wahl) : undefined
   return (
     <div className="ifc-verteiler">
+      {druck !== null && <Beschriftung sicht={sicht} projekt={p.projekt} wahl={druck} befehl={befehl} arbeitet={p.arbeitet} onZu={() => setDruck(null)} />}
       <section>
         <h3>Verteiler</h3>
         {!sicht.verteiler.length && <div className="ifc-leer"><p>Noch kein Verteiler im Modell. Er wird wie jeder andere Einbau erfasst, mit Raum, Wand und Höhe. Danach kommen hier die Sicherungen hinein.</p><button type="button" onClick={p.erfassen}>Verteiler erfassen</button></div>}
-        {sicht.verteiler.map((v) => { const reihen = Math.max(3, ...v.geraete.map((x) => z(x, 'Reihe') + 0)); return <div className="ifc-kasten" key={v.guid}><header><b>{v.name}</b><small>{v.geschoss}</small><button type="button" className="ifc-alles" onClick={() => p.zeig([v.guid])}>Im 3D zeigen</button></header>
+        {sicht.verteiler.map((v) => { const reihen = Math.max(3, ...v.geraete.map((x) => z(x, 'Reihe') + 0)); return <div className="ifc-kasten" key={v.guid}><header><b>{v.name}</b><small>{v.geschoss}</small><button type="button" className="leise be-auf" disabled={!v.geraete.length} title="Beschriftungsstreifen und Belegungsplan drucken" onClick={() => setDruck(v.guid)}><StromIcon name="label" size={17} />Beschriften</button><button type="button" className="ifc-alles" onClick={() => p.zeig([v.guid])}>Im 3D zeigen</button></header>
           {Array.from({ length: reihen }, (_, i) => i + 1).map((r) => <div className="ifc-reihe" key={r} style={{ gridTemplateColumns: `repeat(${TE}, minmax(0, 1fr))` }}>{belegung(v, r).map((q) => q.g ? <button type="button" key={q.platz} style={{ gridColumn: `span ${Math.min(z(q.g, 'Breite_TE'), TE - q.platz + 1)}` }} className={`geraet a-${String(q.g.eigenschaften.Art ?? '').toLowerCase().replace('/', '')}${wahl === q.g.guid ? ' an' : ''}`} title={`${q.g.name}${kreisVon.get(q.g.guid) ? ` – ${kreisVon.get(q.g.guid)!.name}` : ''}`} onClick={() => { setWahl(wahl === q.g!.guid ? null : q.g!.guid); setNeu(null) }}><small>{String(q.g.eigenschaften.Art ?? q.g.art)}</small><b>{beschriftung(q.g)}</b><span>{kreisVon.get(q.g.guid)?.name ?? ''}</span></button> : <button type="button" key={q.platz} className={`leer${neu?.v === v.guid && neu.reihe === r && neu.platz === q.platz ? ' an' : ''}`} aria-label={`Reihe ${r}, Platz ${q.platz} belegen`} onClick={() => { setNeu({ v: v.guid, reihe: r, platz: q.platz }); setWahl(null) }}>+</button>)}</div>)}
         </div> })}
         {neu && <GeraetForm key={`${neu.v}-${neu.reihe}-${neu.platz}`} {...p} stelle={neu} onZu={() => setNeu(null)} />}

@@ -124,7 +124,7 @@ export class Szene {
       const flach = g.toNonIndexed(); g.dispose(); flach.computeVertexNormals(); flach.computeBoundingBox(); flach.computeBoundingSphere()
       if (k.farben) { const c = new Float32Array(k.f.length * 4); const q = new THREE.Color(); let i = 0; for (const [r, gr, bl, t, n] of k.farben) { q.setRGB(r, gr, bl, THREE.SRGBColorSpace); for (let v = 0; v < n * 3 && i < c.length; v += 1) { c.set([q.r, q.g, q.b, 1 - t], i); i += 4 } } flach.setAttribute('color', new THREE.BufferAttribute(c, 4)) }      // STROM185: eigene Farbe je Teil
       const netz = new THREE.Mesh(flach, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, clippingPlanes: this.ebenen, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })); netz.userData.guid = k.guid
-      const kanten = new THREE.LineSegments(new THREE.EdgesGeometry(flach, 25), new THREE.LineBasicMaterial({ color: '#334155', transparent: true, opacity: 0.55, clippingPlanes: this.ebenen })); netz.add(kanten); this.wurzel.add(netz)
+      const kanten = new THREE.LineSegments(new THREE.EdgesGeometry(flach, k.fein ? 55 : 25), new THREE.LineBasicMaterial({ color: '#334155', transparent: true, opacity: 0.55, clippingPlanes: this.ebenen })); netz.add(kanten); this.wurzel.add(netz)
       const b = flach.boundingBox!.clone(); this.teile.set(k.guid, { k, netz, kanten, box: b, mitte: b.getCenter(new THREE.Vector3()) })
     }
     for (const g of alt) this.raus(g)

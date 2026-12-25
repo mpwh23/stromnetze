@@ -92,3 +92,4 @@ class Anmeldung:
         if s.uhr() - z > 30 or objekt not in o:
             o = s.api.objekte(nutzer); s._rechte[nutzer] = (s.uhr(), o)
         return objekt in o
+    def namen(s, nutzer): o = s.api.objekte(nutzer); s._rechte[nutzer] = (s.uhr(), o); return dict(o)

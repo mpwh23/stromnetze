@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """STROM184: Objekte mit Typ und Anschluessen, Verbindungen ueber Raeume und Geschosse, offene Punkte, Fotos. Alles steht im IFC."""
-import datetime, heapq, json, math, re
+import datetime, hashlib, heapq, json, math, re
 import ifcopenshell, ifcopenshell.api
 import ifcopenshell.util.element as U
 import ifcopenshell.util.placement as PL
 import numpy as np
-from shapely.geometry import LineString, MultiPoint, Point, Polygon
+from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
 from shapely.ops import unary_union
 from ifc_bau import TOL, _fehler, _k, _zahl, stock_von
 
@@ -27,6 +27,22 @@ def kategorie(e, auslass=False):
     return 'objekte'
 
 
+def _schatten(t):
+    """Umriss eines feinen Netzes von oben auf einem Raster von 1 bis 2 cm; None, wenn das nichts Brauchbares ergibt"""
+    lo, hi = t.reshape(-1, 2).min(0), t.reshape(-1, 2).max(0); k = max(.01, float((hi - lo).max()) / 160); n = np.ceil((hi - lo) / k).astype(int) + 1; G = np.zeros(n + 2, bool)
+    if len(t) > 60000 or n.min() < 2: return None
+    for q in (t - lo) / k + 1:
+        a, b = np.floor(q.min(0)).astype(int), np.ceil(q.max(0)).astype(int); X, Y = np.meshgrid(np.arange(a[0], b[0] + 1), np.arange(a[1], b[1] + 1), indexing='ij'); u, v = q[1] - q[0], q[2] - q[0]; d = u[0] * v[1] - u[1] * v[0]
+        if abs(d) < 1e-9: continue
+        px, py = X - q[0][0], Y - q[0][1]; s, r = (px * v[1] - py * v[0]) / d, (u[0] * py - u[1] * px) / d; G[X, Y] |= (s >= -.05) & (r >= -.05) & (s + r <= 1.05)
+    zeilen = []
+    for i, z in enumerate(G):
+        w = np.flatnonzero(np.diff(np.r_[0, z.astype(int), 0]))
+        for a, b in zip(w[::2], w[1::2]): zeilen.append(box(lo[0] + (i - 1.5) * k, lo[1] + (a - 1.5) * k, lo[0] + (i - .5) * k, lo[1] + (b - 1.5) * k))
+    g = unary_union(zeilen).buffer(k * .6, join_style=2).buffer(-k * 1.1, join_style=2).simplify(k * .8) if zeilen else None
+    return g if g is not None and not g.is_empty else None
+
+
 class Objekte:
     # ---- Typen
     def _definition(s, d):
@@ -39,9 +55,48 @@ class Objekte:
         a = dict(name=name, kategorie=art, breite=z(d, 'breite', .01, 60), tiefe=z(d, 'tiefe', .005, 60), hoehe=z(d, 'hoehe', .005, 30), unterkante=z(d, 'unterkante', -10, 30, 0), form='zylinder' if d.get('form') == 'zylinder' else 'quader', hersteller=str(d.get('hersteller') or '')[:80], modell=str(d.get('modell') or '')[:80], notiz=str(d.get('notiz') or '')[:500], teile=[], anschluesse=[])
         for q in (d.get('teile') or [])[:80]: a['teile'].append(dict(x=z(q, 'x', -60, 60, 0), y=z(q, 'y', -60, 60, 0), z=z(q, 'z', -30, 30, 0), breite=z(q, 'breite', .001, 60), tiefe=z(q, 'tiefe', .001, 60), hoehe=z(q, 'hoehe', .001, 30), form='zylinder' if q.get('form') == 'zylinder' else 'quader', **({'farbe': q['farbe'].lower()} if re.fullmatch('#[0-9a-fA-F]{6}', str(q.get('farbe') or '')) else {}), **({'glas': True} if q.get('glas') else {})))
         for q in (d.get('anschluesse') or [])[:30]: a['anschluesse'].append(dict(name=str(q.get('name') or 'Anschluss')[:60], gewerk=str(q.get('gewerk') or 'EL')[:2].upper(), x=z(q, 'x', -60, 60, 0), y=z(q, 'y', -60, 60, 0), z=z(q, 'z', -30, 30, 0), richtung=q.get('richtung') if q.get('richtung') in ('ein', 'aus') else 'beide'))
+        if d.get('netze') or d.get('netz'): s._netz_pruefen(d, a)
         f = str(d.get('farbe') or '')
         if re.fullmatch('#[0-9a-fA-F]{6}', f): a['farbe'] = f.lower()
         return a
+    # ---- Formen aus 3D-Dateien (STROM186): Netz einmal am Typ, jedes Objekt zeigt nur darauf
+    def _netz_pruefen(s, d, a):
+        if not hasattr(s, '_netze'): s._netze = {}
+        if d.get('netze'):
+            l = []; n = 0
+            for q in d['netze'][:60]:
+                try: v = np.array(q['v'], float).reshape(-1, 3); f = np.array(q['f'], int).reshape(-1, 3)
+                except (KeyError, TypeError, ValueError): raise _fehler('Die 3D-Form ist unlesbar')
+                if not len(f): continue
+                if not np.isfinite(v).all() or abs(v).max() > 60000 or f.min() < 0 or f.max() >= len(v): raise _fehler('Die 3D-Form ist unlesbar')
+                c = str(q.get('farbe') or '#c9ced6'); n += len(f); l.append((c.lower() if re.fullmatch('#[0-9a-fA-F]{6}', c) else '#c9ced6', round(min(max(float(q.get('durchsichtig') or 0), 0), .95), 2), np.round(v / 1000, 4), f))
+            if not l: raise _fehler('Die 3D-Form ist leer')
+            if n > 30000: raise _fehler(f'Die 3D-Form hat {n} Dreiecke. Höchstens 30.000 gehen, bitte gröber laden.')
+            h = hashlib.sha1(repr([(c, t, v.tolist(), f.tolist()) for c, t, v, f in l]).encode()).hexdigest()[:16]; P = np.concatenate([v for _, _, v, _ in l]); O = np.array([*(P.min(0) + P.max(0))[:2] / 2, P[:, 2].min()]); s._netze[h] = [(c, t, np.round(v - O, 4), f) for c, t, v, f in l];      # Ursprung: Mitte der Grundflaeche
+            a['netz'] = h; a['netzmass'] = [round(float(x), 4) for x in np.maximum(np.ptp(P, axis=0), .001)]; a['dreiecke'] = n
+        else:
+            q = next((x for x in (s._typdef(t) for t in s._objekttypen()) if x and x.get('netz') == d['netz']), None)
+            if not q: raise _fehler('Die 3D-Form fehlt im Modell. Bitte die Datei noch einmal laden.')
+            a.update({k: q[k] for k in ('netz', 'netzmass', 'dreiecke')})
+        a['teile'] = []
+    def _netzkarte(s, h):
+        """IfcRepresentationMap mit dieser Form, am ersten Typ, der sie traegt"""
+        return next((m for t in s._objekttypen() if (s._typdef(t) or {}).get('netz') == h for m in t.RepresentationMaps or ()), None)
+    def _netz_ablegen(s, t, d):
+        if t.RepresentationMaps: return
+        f = s.f; da = next((m for x in s._objekttypen() if x != t and (s._typdef(x) or {}).get('netz') == d['netz'] for m in x.RepresentationMaps or ()), None); I = []
+        if d['netz'] in getattr(s, '_netze', {}):
+            for c, tr, v, fc in s._netze[d['netz']]:
+                i = f.createIfcTriangulatedFaceSet(f.createIfcCartesianPointList3D([[float(x) for x in p] for p in v]), None, None, [[int(x) + 1 for x in q] for q in fc], None); f.createIfcStyledItem(i, [s._stil('Netz', tuple(int(c[k:k + 2], 16) / 255 for k in (1, 3, 5)), tr)], None); I.append(i)
+        elif da:
+            for i in da.MappedRepresentation.Items:
+                n = f.createIfcTriangulatedFaceSet(f.createIfcCartesianPointList3D(i.Coordinates.CoordList), None, None, i.CoordIndex, None); y = next((y for y in f.get_inverse(i) if y.is_a('IfcStyledItem')), None); y and f.createIfcStyledItem(n, y.Styles, None); I.append(n)
+        else: raise _fehler('Die 3D-Form fehlt im Modell. Bitte die Datei noch einmal laden.')
+        t.RepresentationMaps = [f.createIfcRepresentationMap(f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0., 0., 0.)), None, None), f.createIfcShapeRepresentation(s._body(), 'Body', 'Tessellation', I))]
+    def _netz_koerper(s, e, d):
+        f = s.f; k = [round(d[a] / b, 6) for a, b in zip(('breite', 'tiefe', 'hoehe'), d['netzmass'])]; D = lambda *x: f.createIfcDirection(tuple(float(q) for q in x)); m = next((t.RepresentationMaps[0] for t in s._objekttypen() if t.RepresentationMaps and s._typdef(t) == d), None) or s._netzkarte(d['netz'])
+        if m is None: raise _fehler('Die 3D-Form fehlt im Modell. Bitte die Datei noch einmal laden.')
+        o = f.createIfcCartesianTransformationOperator3DnonUniform(D(1, 0, 0), D(0, 1, 0), f.createIfcCartesianPoint((0., 0., 0.)), k[0], D(0, 0, 1), k[1], k[2]); return [f.createIfcMappedItem(m, o)]
     def _typdef(s, t):
         try: return json.loads((U.get_pset(t, 'Strom_Objekttyp') or {}).get('Definition') or 'null')
         except ValueError: return None
@@ -50,7 +105,7 @@ class Objekte:
         d = s._definition(b.get('definition') or b); kl = OBJEKTART[d['kategorie']][0]; g = next((t for t in s._objekttypen() if s._typdef(t) == d), None)
         if g: return g.GlobalId
         t = api('root.create_entity', s.f, ifc_class=kl + 'Type', name=d['name'], predefined_type=None if kl.endswith('Proxy') else OBJEKTART[d['kategorie']][1]); s._typ_merken(t, d); return t.GlobalId
-    def _typ_merken(s, t, d): t.Name = d['name']; s._pset(t, 'Strom_Objekttyp', dict(Definition=json.dumps(d, ensure_ascii=False), Kategorie=d['kategorie'], Breite=d['breite'], Tiefe=d['tiefe'], Hoehe=d['hoehe'], Hersteller=d['hersteller'], Modell=d['modell']))
+    def _typ_merken(s, t, d): t.Name = d['name']; s._pset(t, 'Strom_Objekttyp', dict(Definition=json.dumps(d, ensure_ascii=False), Kategorie=d['kategorie'], Breite=d['breite'], Tiefe=d['tiefe'], Hoehe=d['hoehe'], Hersteller=d['hersteller'], Modell=d['modell'])); d.get('netz') and s._netz_ablegen(t, d)
     def objekttyp_aendern(s, b):
         t = s.hole(b.get('guid')); alt = s._typdef(t)
         if not alt: raise _fehler('Das ist kein Objekttyp aus dieser App')
@@ -70,15 +125,16 @@ class Objekte:
     def _gestalt(s, e, d):
         """Koerper und Anschluesse eines Objekts nach seiner Definition. Lokaler Ursprung: Mitte der Grundflaeche"""
         f = s.f; k = []; teile = d['teile'] or [dict(x=0, y=0, z=0, breite=d['breite'], tiefe=d['tiefe'], hoehe=d['hoehe'], form=d['form'])]
+        if d.get('netz'): k, teile = s._netz_koerper(e, d), []
         for q in teile:
             p2 = f.createIfcAxis2Placement2D(f.createIfcCartesianPoint((0., 0.)), None); pr = f.createIfcEllipseProfileDef('AREA', None, p2, q['breite'] / 2, q['tiefe'] / 2) if q['form'] == 'zylinder' and abs(q['breite'] - q['tiefe']) > 1e-4 else f.createIfcCircleProfileDef('AREA', None, p2, q['breite'] / 2) if q['form'] == 'zylinder' else f.createIfcRectangleProfileDef('AREA', None, p2, q['breite'], q['tiefe'])
             k.append(f.createIfcExtrudedAreaSolid(pr, f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((float(q['x']), float(q['y']), float(q['z']))), None, None), f.createIfcDirection((0., 0., 1.)), float(q['hoehe'])))
         if e.Representation: alt = e.Representation; e.Representation = None; s._darstellung_weg(alt)
-        e.Representation = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(s._body(), 'Body', 'SweptSolid', k)])
+        e.Representation = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(s._body(), 'Body', 'MappedRepresentation' if d.get('netz') else 'SweptSolid', k)])
         rgb = lambda c: tuple(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))
         for q, i in zip(teile, k):                                              # eigene Farbe je Teil
             if q.get('farbe') or q.get('glas'): f.createIfcStyledItem(i, [s._stil('Teil', rgb(q.get('farbe') or '#bcd6e2'), .6 if q.get('glas') else 0.)], None)
-        c = d.get('farbe'); s._faerben(e, rgb=tuple(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)) if c else OBJEKTART[d['kategorie']][2])
+        c = d.get('farbe'); d.get('netz') or s._faerben(e, rgb=tuple(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)) if c else OBJEKTART[d['kategorie']][2])
         if e.is_a('IfcDistributionElement'):
             da = {p.Name: p for r in e.IsNestedBy for p in r.RelatedObjects if p.is_a('IfcDistributionPort')}; M = PL.get_local_placement(e.ObjectPlacement)
             for n, p in da.items():
@@ -390,7 +446,7 @@ class Objekte:
         if not hasattr(s, '_gr'): s._gr = {}
         if e.GlobalId not in s._gr:
             v, f = s.netz(e); t = v[f][:, :, :2]
-            if len(t) > 400: g = MultiPoint(v[:, :2]).convex_hull
+            if len(t) > 400: g = _schatten(t) or MultiPoint(v[:, :2]).convex_hull
             else: g = unary_union([q.buffer(5e-4, join_style=2) for q in (Polygon(x) for x in t) if q.area > 1e-7] or [MultiPoint(v[:, :2]).convex_hull.buffer(0.002)]).buffer(-4e-4, join_style=2).simplify(0.002)
             s._gr[e.GlobalId] = [[[round(float(x), 3), round(float(y), 3)] for x, y in q.exterior.coords[:-1]] for q in (g.geoms if hasattr(g, 'geoms') else [g]) if q.geom_type == 'Polygon']
         return s._gr[e.GlobalId]

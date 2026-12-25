@@ -46,3 +46,11 @@ Programme: `IFC_TOKEN` in der Umgebung setzen und als `Authorization: Bearer` mi
 ## Pakete
 
 ifcopenshell bleibt auf 0.8.5: Die Pakete ab 0.9.0 brauchen auf ARM glibc 2.38, Debian 12 auf dem Pi hat 2.36. Vor einem Wechsel mit `readelf -V` prüfen.
+
+## Baustände und Sicherungen (186)
+
+- Baustand: `IfcGroup` mit ObjectType `BAUSTAND` und `Strom_Baustand`. Am Bauteil `Strom_Bauzeit` mit `Ab`, `Bis`, `Abbruch`. Ohne Angabe gilt ein Bauteil als immer vorhanden.
+- `GET /objekte/<id>/ifc?baustand=<guid>` gibt das Haus zu diesem Stand als eigenes IFC aus.
+- `POST /sicherung-alle` packt alle Projekte des Nutzers, `/sicherungen` listet, nimmt an und gibt aus, `POST /objekte/<neu>/aus-sicherung` spielt ein Projekt als neues Objekt ein.
+- `python sicherung.py auto <Datenordner>` ist der nächtliche Lauf (`strom-sicherung.timer`). Er legt nur dann etwas ab, wenn sich seit dem letzten Mal etwas geändert hat.
+- Formen aus 3D-Dateien liegen als `IfcTriangulatedFaceSet` am Objekttyp und werden je Stück über `IfcMappedItem` verwendet.

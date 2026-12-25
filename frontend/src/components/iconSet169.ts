@@ -81,6 +81,10 @@ export const iconSet169: Record<string, readonly [IconTone169, string]> = {
   "camera": ["view", "<path class=\"at\" d=\"M3.500 8h4l1.500-2.500h6L16.500 8h4v11h-17z\"/><path d=\"M3.500 8h4l1.500-2.500h6L16.500 8h4v11h-17z\"/><circle class=\"a\" cx=\"12\" cy=\"13\" r=\"3.300\"/>"],
   "object": ["object", "<path class=\"at\" d=\"M4 8.500 12 4.500l8 4v8l-8 4-8-4z\"/><path d=\"M4 8.500 12 4.500l8 4v8l-8 4-8-4z\"/><path class=\"a\" d=\"M4 8.500l8 4 8-4M12 12.500v8\"/>"],
   "schematic": ["power", "<rect x=\"2.500\" y=\"9\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"15.500\" y=\"3\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"15.500\" y=\"15\" width=\"6\" height=\"6\" rx=\"1\"/><path class=\"a\" d=\"M8.500 12h3.500M12 6v12M12 6h3.500M12 18h3.500\"/>"], // STROM185
+  "timeline": ["nav", "<path d=\"M3 12h18\"/><circle cx=\"6\" cy=\"12\" r=\"2.500\"/><circle cx=\"13\" cy=\"12\" r=\"2.500\"/><path class=\"a\" d=\"M19 9.500l2.500 2.500-2.500 2.500M6 9.500V5M13 14.500V19\"/>"], // STROM186
+  "drill": ["edit", "<path d=\"M3 5h10a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H9l-1.500 8H4L5.500 11H3z\"/><path class=\"a\" d=\"M15 8h6.500M17.500 6.500v3\"/>"],
+  "label": ["edit", "<rect x=\"2.500\" y=\"8\" width=\"19\" height=\"8\" rx=\"1\"/><path class=\"a\" d=\"M8.800 8v8M15.200 8v8M4.500 12h2M11 12h2M17.500 12h2\"/>"],
+  "backup": ["nav", "<path d=\"M4 8l1.500-4h13L20 8v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 8h16\"/><path class=\"a\" d=\"M12 11v6M9.500 14.500L12 17l2.500-2.500\"/>"],
   "zero-level": ["layer", "<path d=\"M3 17.5h18\"/><path class=\"at\" d=\"M7 8h10l-5 9.5z\"/><path class=\"a\" d=\"M7 8h10l-5 9.5z\"/>"],
 }
 /** Fruehere Namen (StromIcon150, v7-Sprite) auf das neue Set. */

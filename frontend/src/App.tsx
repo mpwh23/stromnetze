@@ -61,6 +61,7 @@ import {
   updateWallObject as updateWallObjectApi,
 } from './api'
 import { anlegen as ifcAnlegen184, exportieren184, modellstand, IFC_EREIGNIS, ifcAbmelden, ifcAnmelden, gemerkt as ifcGemerkt, merken as ifcMerken } from './features/ifc/api' // STROM182_IFC
+const Sicherungen186 = lazy(() => import('./features/ifc/Sicherungen')) // STROM186_SICHERUNGEN
 import type { IfcAnsicht } from './features/ifc/IfcBereich'
 import { altesProjekt as altesProjekt184, altRaeume as altRaeume184 } from './features/ifc/altbestand' // STROM184_IFC
 import type { AdminSettingsUpdate, AdminUserUpdate, AppSettings, AppUser, Floor, Opening, Overview, PointM, Room, UserObject, ViewMode, WallObject as ApiWallObject } from './types'
@@ -988,6 +989,7 @@ export function App() {
             onCreateObject={createObjectForSelectedUser}
             onExportObject={exportSelectedObject180}
             onImportObject={importObjectFile180}
+            sicherungen={{ neuesObjekt: async (name) => createObject(selectedUser!.id, name), verwerfen: async (o) => { await deleteObject(o.id, selectedUser!.id) }, ausZeichnung: importObjectFile180, fertig: async (o) => { const l = await getObjects(selectedUser!.id); setObjects(l); await selectObject(l.find((x) => x.id === o.id) ?? o) } }} // STROM186
             onDeleteObject={() => setDeleteObjectConfirmOpen(true)}
           />
         </>}
@@ -1508,6 +1510,7 @@ function ObjectPanel({
   onDeleteObject,
   onExportObject,
   onImportObject,
+  sicherungen,
 }: {
   selectedUser: AppUser
   objects: UserObject[]
@@ -1518,9 +1521,11 @@ function ObjectPanel({
   onDeleteObject: () => void
   onExportObject: () => Promise<string>
   onImportObject: (file: File) => Promise<string>
+  sicherungen: { neuesObjekt: (name: string) => Promise<UserObject>; verwerfen: (o: UserObject) => Promise<void>; ausZeichnung: (file: File) => Promise<string>; fertig: (o: UserObject) => Promise<void> }
 }) {
   const [newObjectOpen, setNewObjectOpen] = useState(false)
   const [fileStatus180, setFileStatus180] = useState('')
+  const [sicherungenAuf186, setSicherungenAuf186] = useState(false)
   const [fileBusy180, setFileBusy180] = useState(false)
   const importInput180 = useRef<HTMLInputElement | null>(null)
   async function runFile180(action: () => Promise<string>) {
@@ -1578,6 +1583,8 @@ function ObjectPanel({
               if (file) void runFile180(() => onImportObject(file))
             }} />
           </div>
+          <div className="button-row vertical object-file-actions180"><button type="button" className="object-backup186" title="Alle Projekte sichern, herunterladen oder zurueckholen" onClick={() => setSicherungenAuf186(true)}><StromIcon name="backup" size={18} /> Sicherungen</button></div>
+          {sicherungenAuf186 && <Suspense fallback={null}><Sicherungen186 nutzer={selectedUser} objekte={objects.filter((o) => o.userId === selectedUser.id)} onZu={() => setSicherungenAuf186(false)} {...sicherungen} /></Suspense>}
           {(fileBusy180 || fileStatus180) && <p className="muted object-file-status180" role="status">{fileBusy180 ? 'Bitte warten ...' : fileStatus180}</p>}
         </div>
       )}

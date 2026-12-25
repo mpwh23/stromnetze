@@ -16,7 +16,7 @@ export type Einbau = { guid: string; klasse: string; name: string; lage: Punkt3;
 export type Kreis = { guid: string; name: string; eigenschaften: Werte; bauteile: string[]; schutz: string | null }
 export type Geraet = { guid: string; name: string; art: string; eigenschaften: Werte }
 export type Verteilung = { guid: string; name: string; geschoss: string; geraete: Geraet[] }
-export type Koerper = { guid: string; klasse: string; name: string; geschoss: string | null; herkunft: string | null; annahme: string | null; gruppen: string[]; farbe: [number, number, number, number]; farben?: [number, number, number, number, number][]; einbau: boolean; kat: Kategorie; wirt: string | null; v: number[]; f: number[] }
+export type Koerper = { guid: string; klasse: string; name: string; geschoss: string | null; herkunft: string | null; annahme: string | null; gruppen: string[]; farbe: [number, number, number, number]; farben?: [number, number, number, number, number][]; einbau: boolean; kat: Kategorie; wirt: string | null; fein?: boolean; v: number[]; f: number[] }
 // STROM184_IFC: Kategorien, Treppen, Dach, Objekte, offene Punkte, Fotos
 export type Kategorie = 'waende' | 'decken' | 'dach' | 'treppen' | 'tueren' | 'fenster' | 'tragwerk' | 'raeume' | 'gelaende' | 'verteiler' | 'auslaesse' | 'leitungen' | 'objekte' | 'punkte'
 export type Treppe = { guid: string; name: string; geschoss: string | null; stufen: { z: number; umriss: Punkt2[] }[]; eigen: boolean; mass: (Partial<Treppenmass> & { offen?: boolean }) | null }
@@ -24,7 +24,7 @@ export type Dach = { guid: string; name: string; geschoss: string | null; x: num
 export type Grundteil = { guid: string; klasse: string; name: string; geschoss: string | null; von: number; bis: number; grund: Punkt2[][] }
 export type Anschluss = { name: string; gewerk: string; x: number; y: number; z: number; richtung: 'ein' | 'aus' | 'beide' }
 export type ObjektTeil = { x: number; y: number; z: number; breite: number; tiefe: number; hoehe: number; form?: 'quader' | 'zylinder'; farbe?: string; glas?: boolean }
-export type Definition = { name: string; kategorie: string; breite: number; tiefe: number; hoehe: number; unterkante?: number; form?: 'quader' | 'zylinder'; hersteller?: string; modell?: string; notiz?: string; farbe?: string; teile?: ObjektTeil[]; anschluesse?: Anschluss[] }
+export type Definition = { name: string; kategorie: string; breite: number; tiefe: number; hoehe: number; unterkante?: number; form?: 'quader' | 'zylinder'; hersteller?: string; modell?: string; notiz?: string; farbe?: string; teile?: ObjektTeil[]; netze?: Netzform[]; netz?: string; netzmass?: number[]; dreiecke?: number; anschluesse?: Anschluss[] }
 export type Objekttyp = { guid: string; anzahl: number; definition: Definition }
 export type Objekt = { guid: string; klasse: string; name: string; geschoss: string | null; kategorie: string; typ: string | null; x: number; y: number; z: number; ueber: number; breite: number; tiefe: number; hoehe: number; drehung: number; eigen: boolean; grund: Punkt2[][]; anschluesse: { guid: string; name: string; gewerk: string; richtung: string; lage: Punkt3 }[] }
 export type Punkt = { guid: string; titel: string; text: string; art: string; status: string; antwort: string; angelegt: string; bezug: string | null; lage: Punkt3 | null; geschoss: string | null; kamera: unknown }
@@ -39,7 +39,12 @@ export type NetzKante = { guid: string; name: string; art: string; gewerk: strin
 export type NetzKlemme = { guid: string; name: string; plaetze: number; in: string | null; stromkreis: string | null }
 export type NetzStand = { offen: NetzOffen[]; klemmen: NetzKlemme[]; kanten: NetzKante[]; lagen: Record<string, Record<string, Punkt2>> }
 export type Zeigart = 'an' | 'blass' | 'aus'
-export type Sicht = { modelle: Teilmodell[]; zuteil: Record<string, string>; netz: NetzStand; annahmen: Annahme[]; objekt: string; version: number; geschosse: Geschoss[]; raeume: Raum[]; oeffnungen: Oeffnung[]; waende: WandTeil[]; einbauten: Einbau[]; gewerke: { guid: string; kuerzel: string; name: string }[]; stromkreise: Kreis[]; verteiler: Verteilung[]; koerper: Koerper[]; name: string | null; nord: Punkt2; eigen: boolean; treppen: Treppe[]; dach: Dach[]; bauteile: Grundteil[]; objekte: Objekt[]; objekttypen: Objekttyp[]; punkte: Punkt[]; fotos: Foto[] }
+// STROM186: Baustaende, Formen aus Dateien, Sicherungen
+export type Baustand = { guid: string; name: string; jahr: number | null; geplant: boolean; notiz: string; neu: number; weg: number }
+export type Bauzeit = { ab?: string; bis?: string; abbruch?: string[] }
+export type Netzform = { farbe?: string; durchsichtig?: number; v: number[]; f: number[] }
+export type Sicherung = { datei: string; zeit: string; groesse: number; art: 'auto' | 'hand' | 'hoch'; objekte: { id: string; name: string; art: 'ifc' | 'zeichnung'; version?: number; fotos?: number }[] }
+export type Sicht = { staende: Baustand[]; zeiten: Record<string, Bauzeit>; modelle: Teilmodell[]; zuteil: Record<string, string>; netz: NetzStand; annahmen: Annahme[]; objekt: string; version: number; geschosse: Geschoss[]; raeume: Raum[]; oeffnungen: Oeffnung[]; waende: WandTeil[]; einbauten: Einbau[]; gewerke: { guid: string; kuerzel: string; name: string }[]; stromkreise: Kreis[]; verteiler: Verteilung[]; koerper: Koerper[]; name: string | null; nord: Punkt2; eigen: boolean; treppen: Treppe[]; dach: Dach[]; bauteile: Grundteil[]; objekte: Objekt[]; objekttypen: Objekttyp[]; punkte: Punkt[]; fotos: Foto[] }
 export type Bauteil = { guid: string; klasse: string; name: string; beschreibung: string | null; geschoss: string | null; material: string | null; lang: string | null; gruppen: string[]; einbau: Einbau | null; masse: Record<string, number> | null; eigenschaften: Record<string, Werte> }
 export type Version = { version: number; zeit: string; wer: string; was: string; aenderungen: Record<string, number> }
 export type Aenderung = { guid: string; klasse: string; name: string; was?: string[] }
@@ -87,7 +92,7 @@ export async function modellstand(id: string): Promise<'da' | 'leer' | 'anmelden
   try { await ruf(`${O(id)}/verlauf`, {}, true); return 'da' } catch (e) { const c = e instanceof IfcFehler ? e.code : 0; return c === 404 ? 'leer' : c === 401 || c === 403 ? 'anmelden' : 'weg' }
 }
 export const verlauf = (id: string) => js<Version[]>(`${O(id)}/verlauf`)
-export const sicht = (id: string, version?: number) => js<Sicht>(`${O(id)}/ansicht${version ? `?version=${version}` : ''}`)
+export const sicht = async (id: string, version?: number): Promise<Sicht> => ({ ...({ staende: [], zeiten: {} }), ...(await js<Sicht>(`${O(id)}/ansicht${version ? `?version=${version}` : ''}`)) })
 export const bauteil = (id: string, guid: string) => js<Bauteil>(`${O(id)}/bauteile/${encodeURIComponent(guid)}`)
 export const aenderungen = (id: string, von: number, bis: number) => js<Aenderungen>(`${O(id)}/aenderungen?von=${von}&bis=${bis}`)
 export const befehle = (id: string, basis: number, liste: Befehl[], was?: string) => js<Version & { ergebnis: string[]; gemischt?: string[] }>(`${O(id)}/befehle`, senden('POST', { basis, befehle: liste, was, mischen: true }))
@@ -109,6 +114,15 @@ export const adresse = (id: string, rest: string) => `${IFC_BASIS}${O(id)}/${res
 export type Ansicht = { name: string; kamera: { p: number[]; z: number[]; ortho: boolean; zoom: number }; schnitte: unknown[]; verborgen: string[]; geschosse: string[] | null; darstellung: string; farbe: string; raeume: boolean; kategorien?: string[] }
 export const ansichten = (id: string) => js<Ansicht[]>(`${O(id)}/ansichten`)
 export const ansichtenSpeichern = (id: string, a: Ansicht[]) => js<Ansicht[]>(`${O(id)}/ansichten`, senden('PUT', a))
+
+// STROM186: Sicherungen
+export const sicherungen = () => js<Sicherung[]>('/sicherungen')
+export const sicherungAblegen = (b: Blob) => js<{ datei: string }>('/sicherungen', { method: 'PUT', body: b })
+export const sicherungAlle = async (zeichnungen: Record<string, unknown>) => (await ruf('/sicherung-alle', senden('POST', { zeichnungen }))).blob()
+export const sicherungJetzt = (zeichnungen: Record<string, unknown>) => js<{ datei: string }>('/sicherung-alle', senden('POST', { zeichnungen, ablegen: true }))
+export const sicherungLaden = (datei: string) => laden(`/sicherungen/${encodeURIComponent(datei)}`, datei)
+export const sicherungZeichnung = (datei: string, objekt: string) => js<unknown>(`/sicherungen/${encodeURIComponent(datei)}?objekt=${encodeURIComponent(objekt)}`)
+export const ausSicherung = (neu: string, sicherung: string, objekt: string) => js<Version>(`${O(neu)}/aus-sicherung`, senden('POST', { sicherung, objekt }))
 
 // ---- gemeinsame Helfer
 export const KATEGORIE: [Kategorie, string, string][] = [['waende', 'Wände', '#9aa3af'], ['fenster', 'Fenster', '#60a5fa'], ['tueren', 'Türen', '#a16207'], ['decken', 'Decken und Bekleidungen', '#cbd5e1'], ['dach', 'Dach', '#9a5b4b'], ['treppen', 'Treppen und Geländer', '#b45309'], ['tragwerk', 'Tragwerk und Schornstein', '#7c6f64'], ['raeume', 'Räume', '#eab308'], ['objekte', 'Objekte', '#0f766e'], ['auslaesse', 'Auslässe', '#c81e1e'], ['verteiler', 'Verteiler', '#7c3aed'], ['leitungen', 'Leitungen', '#ea580c'], ['gelaende', 'Gelände', '#65a30d'], ['punkte', 'Offene Punkte', '#db2777']]
@@ -139,6 +153,22 @@ export function auszug(s: Sicht, zeigt: (guid: string) => boolean): Sicht {
   const auf = new Map(s.koerper.map((k) => [k.guid, k.wirt])); const offen = (g: string) => zeigt(g) && zeigt(auf.get(g) ?? g)
   return { ...s, koerper: s.koerper.filter((k) => k.klasse === 'IfcSpace' || zeigt(k.guid)), einbauten: f(s.einbauten), objekte: f(s.objekte), waende: f(s.waende), oeffnungen: s.oeffnungen.filter((o) => offen(o.guid)), treppen: f(s.treppen), dach: f(s.dach), bauteile: f(s.bauteile) }
 }
+
+/** STROM186: Gibt es dieses Bauteil in diesem Baustand? wann leer = heute. Dieselbe Regel wie im Dienst (ifc_stand._da). */
+export function daIn(s: Sicht, wann: string): (guid: string) => boolean {
+  if (!s.staende.length) return () => true
+  const gebaut = s.staende.filter((x) => !x.geplant).map((x) => x.guid); const nr = new Map(gebaut.map((g, i) => [g, i])); const plan = new Set(s.staende.filter((x) => x.geplant).map((x) => x.guid)); const i = nr.get(wann) ?? gebaut.length - 1; const p = plan.has(wann)
+  return (g) => { const q = s.zeiten[g]; if (!q) return true; if (p && q.ab === wann) return true; if (q.ab && (plan.has(q.ab) || (nr.get(q.ab) ?? -1) > i)) return false; if (q.bis && (nr.get(q.bis) ?? 1e9) <= i) return false; return !(p && q.abbruch?.includes(wann)) }
+}
+/** Das Haus zu einem Zeitpunkt, fuer alle Rubriken gleich */
+export function nurDie(s: Sicht, da: (guid: string) => boolean): Sicht {
+  const f = <T extends { guid: string }>(l: T[]) => l.filter((x) => da(x.guid)); const x = auszug(s, da); const wirt = new Map(s.koerper.map((k) => [k.guid, k.wirt])); const teile = new Set(s.verteiler.filter((v) => da(v.guid)).flatMap((v) => v.geraete.filter((g) => da(g.guid)).map((g) => g.guid)))
+  return { ...x, koerper: f(s.koerper), raeume: f(s.raeume), oeffnungen: s.oeffnungen.filter((o) => da(wirt.get(o.guid) ?? o.guid)).map((o) => (da(o.guid) ? o : { ...o, art: 'durchgang' as const, name: `Lücke (${o.name})` })), verteiler: f(s.verteiler).map((v) => ({ ...v, geraete: v.geraete.filter((g) => teile.has(g.guid)) })), netz: { ...s.netz, offen: f(s.netz.offen), kanten: f(s.netz.kanten).filter((k) => da(k.von) && da(k.nach)), klemmen: f(s.netz.klemmen) }, stromkreise: s.stromkreise.map((k) => (k.bauteile.every(da) ? k : { ...k, bauteile: k.bauteile.filter(da) })) }
+}
+export const imStand = (s: Sicht, wann: string): Sicht => { if (!Object.keys(s.zeiten).length) return s; const da = daIn(s, wann); return Object.keys(s.zeiten).every(da) ? s : nurDie(s, da) }
+/** Womit ein Stand verglichen wird: geplante mit heute, gebaute mit dem davor. null = erster Stand */
+export function davor(s: Sicht, wann: string): string | null { const x = s.staende.find((q) => q.guid === wann); if (x?.geplant) return ''; const l = s.staende.filter((q) => !q.geplant); const i = x ? l.indexOf(x) : l.length - 1; return i > 0 ? l[i - 1].guid : null }
+export const BAUFARBE = { neu: '#dc2626', weg: '#eab308', da: '#dfe3e8' }
 
 export type Stelle = { raum: Raum; wand: Wand; links: number; hoehe: number }
 /** Naechste Raumwand zu einem Punkt; n = Richtung in die Wand (optional) */

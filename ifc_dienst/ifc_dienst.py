@@ -7,16 +7,17 @@ import hmac, json, os, re, sys, threading, traceback
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import ifc_analyse, ifc_plan, ifc_zeichnen
+import ifc_analyse, ifc_plan, ifc_zeichnen, sicherung
 from anmeldung import DAUER, KEKS, Anmeldung, StromApi, im_heimnetz
 from ifc_objekte import OBJEKTART
 from ifc_kern import HERKUNFT, LEITUNG, SCHUTZ, TYPEN, TYPINFO, Ablage, Modell, Fehler, aus_text, vergleich
 
-STAND = '185'
+STAND = '186'
 MAX = 195 * 1024 * 1024
 CSP = {'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox"}
 
 def mache_dienst(ablage, token=None, anmeldung=None):
+    datenordner = os.path.dirname(ablage.w.rstrip('/'))
     eins = threading.RLock()                    # Geometrie und Lesemodell gehoeren immer nur einem Aufruf
     class H(BaseHTTPRequestHandler):
         server_version = 'ifc-dienst'; sys_version = ''; protocol_version = 'HTTP/1.1'; timeout = 60
@@ -76,12 +77,53 @@ def mache_dienst(ablage, token=None, anmeldung=None):
             except (BrokenPipeError, ConnectionResetError, TimeoutError): s.close_connection = True
             except Exception:
                 traceback.print_exc(); s.raus(500, dict(fehler='Interner Fehler, nichts gespeichert'))
+        def name_merken(s, o, n):
+            try:
+                x = (anmeldung._rechte.get(n) or (0, {}))[1].get(o); p = os.path.join(ablage._o(o), 'name.txt')
+                if x and os.path.isdir(ablage._o(o)) and (sicherung._name(ablage._o(o)), sicherung._name(ablage._o(o), datei='besitzer.txt')) != (x[:120], n):
+                    for d, w in ((p, x[:120]), (os.path.join(ablage._o(o), 'besitzer.txt'), n)):
+                        with open(d, 'w', encoding='utf-8') as h: h.write(w)
+            except OSError: pass
+        # ---- Sicherungen: jeder sieht nur seine eigenen Projekte
+        def sicherungsdatei(s, n, nutzer):
+            if not isinstance(n, str) or not sicherung.NAME.fullmatch(n) or not os.path.isfile(os.path.join(datenordner, 'sicherungen', n)): raise Fehler('Diese Sicherung gibt es nicht', 404)
+            return os.path.join(datenordner, 'sicherungen', n)
+        def _meine(s, x, nutzer, da):
+            if not nutzer: return x['objekte']
+            if x['art'] in ('hand', 'hoch'): return x['objekte'] if x['nutzer'] == nutzer['id'] else []
+            return [o for o in x['objekte'] if o['id'] in da or o.get('besitzer') == nutzer['id']]      # auch inzwischen geloeschte
+        def sieht(s, p, objekt, nutzer):
+            x = next(q for q in sicherung.liste(datenordner) if q['datei'] == os.path.basename(p))
+            if objekt not in {o['id'] for o in s._meine(x, nutzer, anmeldung.namen(nutzer['id']) if nutzer else {})}: raise Fehler('Dieses Projekt ist nicht in der Sicherung', 404)
+        def sicherungen(s, t, q, roh, nutzer):
+            kopf = lambda n: {'Content-Disposition': f'attachment; filename="{n}"'}; da = anmeldung.namen(nutzer['id']) if nutzer else {}; mein = list(da) if nutzer else None
+            for o in da: s.name_merken(o, nutzer['id'])
+            if t == ['sicherung-alle'] and s.command == 'POST':
+                d = s.json_(roh); z = {k: v for k, v in (d.get('zeichnungen') or {}).items() if not nutzer or k in da}; b = sicherung.packen(ablage.w, mein, da, z)
+                if not sicherung.lesen(b)['objekte']: raise Fehler('Es gibt noch keine Projekte zum Sichern', 404)
+                if d.get('ablegen'): n = sicherung.ablegen(datenordner, b, 'hand', nutzer['id'] if nutzer else ''); sicherung.aufraeumen(datenordner); return s.raus(201, dict(datei=n))
+                return s.raus(200, b, 'application/zip', kopf('Stromnetze-Sicherung.zip'))
+            if t == ['sicherungen'] and s.command == 'GET': return s.raus(200, [dict(x, objekte=m) for x in sicherung.liste(datenordner) for m in (s._meine(x, nutzer, da),) if m])
+            if t == ['sicherungen'] and s.command == 'PUT':
+                try: n = sicherung.ablegen(datenordner, roh, 'hoch', nutzer['id'] if nutzer else '')
+                except Exception: raise Fehler('Das ist keine Sicherung dieser App', 422)
+                sicherung.aufraeumen(datenordner); return s.raus(201, next(x for x in sicherung.liste(datenordner) if x['datei'] == n))
+            if len(t) == 2 and s.command == 'GET':
+                p = s.sicherungsdatei(t[1], nutzer); x = next(y for y in sicherung.liste(datenordner) if y['datei'] == t[1]); m = s._meine(x, nutzer, da)
+                if not m: raise Fehler('Diese Sicherung gibt es nicht', 404)
+                if q.get('objekt'):
+                    s.sieht(p, q['objekt'], nutzer); art, y, b = sicherung.einzeln(p, q['objekt']); return s.raus(200, b, 'application/json; charset=utf-8' if art == 'zeichnung' else 'application/zip', kopf('Projekt.strom.json' if art == 'zeichnung' else 'Projekt.zip'))
+                if len(m) < len(x['objekte']): return s.raus(200, sicherung.teil(p, [y['id'] for y in m]), 'application/zip', kopf(t[1]))      # ohne die Projekte anderer Nutzer
+                with open(p, 'rb') as h: return s.raus(200, h.read(), 'application/zip', kopf(t[1]))
+            raise Fehler('Unbekannte Adresse', 404)
         def weg(s, t, q, roh, wer, nutzer):
             G = s.command == 'GET'
             if t == ['typen'] and G: return s.raus(200, dict(typen=[dict(typ=k, name=TYPINFO[k][0], gruppe=TYPINFO[k][1], hoehe_vorgabe=TYPINFO[k][2], breite=v[2], hoehe=v[3], tiefe=v[4], gewerk=v[5]) for k, v in TYPEN.items()], leitungen=list(LEITUNG), schutz=list(SCHUTZ), herkunft=list(HERKUNFT), objektarten=list(OBJEKTART)))
             if t == ['objekte'] and G: return s.raus(200, [o for o in ablage.objekte() if not nutzer or anmeldung.darf(nutzer['id'], o)])
+            if t[0] in ('sicherungen', 'sicherung-alle'): return s.sicherungen(t, q, roh, nutzer)
             if len(t) < 2 or t[0] != 'objekte': raise Fehler('Unbekannte Adresse', 404)
             o, r = t[1], t[2:]; v = q.get('version')
+            if nutzer and r == ['ansicht']: s.name_merken(o, nutzer['id'])
             if v is not None and not v.isdigit(): raise Fehler('Version muss eine Zahl sein')
             if s.command == 'PUT':
                 if not r: return s.raus(201, ablage.anlegen(o, roh, wer))
@@ -98,6 +140,9 @@ def mache_dienst(ablage, token=None, anmeldung=None):
                     return s.raus(304, b'') if s.headers.get('If-None-Match') == e else s.raus(200, ablage.ansicht(o, v), kopf={'ETag': e, 'Cache-Control': 'private, no-cache'})
                 if r == ['ifc']:
                     v = int(v or ablage.aktuell(o))
+                    if q.get('baustand'):
+                        m = ablage.modell(o, v); n = next((x['name'] for x in m._standliste() if x['guid'] == q['baustand']), 'Baustand')
+                        return s.raus(200, m.stand_ausgeben(q['baustand']).encode(), 'application/x-step', {'Content-Disposition': "attachment; filename*=UTF-8''" + quote(f"{re.sub('[^0-9A-Za-zÄÖÜäöüß _-]', '', n) or 'Baustand'}_v{v}.ifc")})
                     if q.get('modell'):
                         m = ablage.modell(o, v); n = next((x['name'] for x in m._modellliste() if x['guid'] == q['modell']), 'Teilmodell')
                         return s.raus(200, m.teil_ausgeben(q['modell']).encode(), 'application/x-step', {'Content-Disposition': "attachment; filename*=UTF-8''" + quote(f"{re.sub('[^0-9A-Za-zÄÖÜäöüß _-]', '', n) or 'Teilmodell'}_v{v}.ifc")})
@@ -121,6 +166,12 @@ def mache_dienst(ablage, token=None, anmeldung=None):
                     return s.raus(201, ablage.anlegen(o, (Modell(ifc=ifc_zeichnen.leeres_ifc(str(d.get('name') or 'Haus'), g)), []), wer, 'leeres Modell angelegt'))
                 if r == ['umwandeln']:
                     d = s.json_(roh); return s.raus(201, ablage.anlegen(o, ifc_analyse.aus_projekt(d.get('projekt'), d.get('name')), wer, 'aus der bisherigen Zeichnung umgewandelt'))
+                if r == ['aus-sicherung']:
+                    d = s.json_(roh); p = s.sicherungsdatei(d.get('sicherung'), nutzer); s.sieht(p, d.get('objekt'), nutzer)
+                    try: art, x, b = sicherung.einzeln(p, d.get('objekt'))
+                    except KeyError: raise Fehler('Dieses Projekt ist nicht in der Sicherung', 404)
+                    if art != 'ifc': raise Fehler('Dieses Projekt ist eine bisherige Zeichnung')
+                    return s.raus(201, ablage.anlegen(o, b, wer, f"aus Sicherung vom {sicherung.lesen(p)['zeit'][:10]}, dort Version {x['version']}"))
                 if r == ['fotos']: return s.raus(201, dict(datei=ablage.foto(o, daten=roh)))
                 if r == ['befehle']:
                     d = s.json_(roh); l, falsch = [], {}

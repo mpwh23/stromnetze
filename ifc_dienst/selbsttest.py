@@ -23,10 +23,10 @@ def haus():
 
 class Api:
     def anmelden(s, n, p): return dict(id='u1', name='Test') if (n, p) == ('u1', 'richtig') else None
-    def objekte(s, n): return {'haus': 'Haus', 'neu1': 'Neu'}
+    def objekte(s, n): return {'haus': 'Haus', 'neu1': 'Neu', 'zurueck': 'Zurueck'}
 
 def main():
-    d = tempfile.mkdtemp(); t0 = time.time(); srv = ThreadingHTTPServer(('127.0.0.1', 0), mache_dienst(Ablage(d + '/o'), None, Anmeldung(Api(), d + '/s.json'))); threading.Thread(target=srv.serve_forever, daemon=True).start(); keks = ''
+    d = tempfile.mkdtemp(); t0 = time.time(); srv = ThreadingHTTPServer(('127.0.0.1', 0), mache_dienst(Ablage(d + '/objekte'), None, Anmeldung(Api(), d + '/s.json'))); threading.Thread(target=srv.serve_forever, daemon=True).start(); keks = ''
     def ruf(m, p, daten=None):
         r = urllib.request.Request(f'http://127.0.0.1:{srv.server_address[1]}/{p}', data=daten if isinstance(daten, bytes) or daten is None else json.dumps(daten).encode(), method=m, headers={'X-Strom': '1', 'Cookie': keks})
         try:
@@ -61,6 +61,13 @@ def main():
         c, b, _ = ruf('GET', f"objekte/neu1/ifc?modell={x['modelle'][1]['guid']}"); assert c == 200 and b'IFCFURNITURE' in b and b'IFCWALL(' not in b, 'Teilmodell ausgeben'
         assert ruf('POST', 'objekte/haus/teilmodell?name=Einrichtung', b)[0] == 201, 'Teilmodell laden'
         assert ruf('POST', 'objekte/haus/wiederherstellen', dict(basis=6, version=1))[0] == 200, 'Wiederherstellen'
+        # Stand 186: Baustand, Form aus einer 3D-Datei, Sicherung
+        c, b, _ = B('neu1', [dict(befehl='baustand_anlegen', name='Umbau', geplant=True)]); assert c == 200, b; p = json.loads(b)['ergebnis'][0]; x = json.loads(ruf('GET', 'objekte/neu1/ansicht')[1]); iw = next(q for q in x['waende'] if not {'O', 'W'} & set(q['aussen']))
+        c, b, _ = B('neu1', [dict(befehl='wand_loeschen', guid=iw['guid'], baustand=p), dict(befehl='objekt_anlegen', geschoss='EG', x=2, y=2, baustand=p, definition=dict(name='Form', kategorie='moebel', breite=1, tiefe=1, hoehe=1, netze=[dict(farbe='#aa3300', v=[0, 0, 0, 1000, 0, 0, 0, 1000, 0, 0, 0, 1000], f=[0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3])]))]); assert c == 200, b; o = json.loads(b)['ergebnis'][1]
+        x = json.loads(ruf('GET', 'objekte/neu1/ansicht')[1]); assert x['zeiten'] == {iw['guid']: dict(abbruch=[p]), o: dict(ab=p)}, x['zeiten']; assert any(q['guid'] == o and len(q['f']) == 12 for q in x['koerper']), '3D-Form'
+        c, b, _ = ruf('GET', f'objekte/neu1/ifc?baustand={p}'); assert c == 200 and iw['guid'].encode() not in b and o.encode() in b, 'Baustand ausgeben'
+        c, b, _ = ruf('POST', 'sicherung-alle', {}); assert c == 200 and b[:2] == b'PK', 'Sicherung aller Projekte'; c, b, _ = ruf('PUT', 'sicherungen', b); assert c == 201, b; n = json.loads(b)['datei']
+        assert ruf('POST', 'objekte/zurueck/aus-sicherung', dict(sicherung=n, objekt='neu1'))[0] == 201, 'Zurueckholen'; import sicherung; assert sicherung.automatisch(d)[1], 'automatische Sicherung'
         print(f'PASS Selbsttest IFC-Dienst ({time.time() - t0:.1f} s, ifcopenshell {ifcopenshell.version}, Python {sys.version.split()[0]})')
     finally: srv.shutdown(); shutil.rmtree(d)
 if __name__ == '__main__': sys.stderr = open(os.devnull, 'w') if '-v' not in sys.argv else sys.stderr; main()

@@ -8,10 +8,11 @@ import { ObjektForm } from './Objekte'
 import { nameVon } from './Verbinden'
 import { Punktkarte } from './Punkte'
 import { verkleinern } from './Wandblatt'
+import { Bauzeitfeld } from './Baustaende'
 
 type Props = { sicht: Sicht; auswahl: string[]; setAuswahl: (g: string[]) => void; befehl: (l: Befehl[], was: string) => Promise<string[] | null>; zurWand: (c: string) => void; zeig: (g: string[]) => void; onZu: () => void; arbeitet: boolean; onFehler: (t: string) => void }
 const GRUPPE: Record<string, string> = { ...Object.fromEntries(['Haus415', 'Strom'].flatMap((x) => [[x, 'Hausmodell'], [`${x}_Einbau`, 'Erfasst'], [`${x}_Notiz`, 'Notiz'], [`${x}_Stromkreis`, 'Stromkreis'], [`${x}_Schutz`, 'Schutzgerät'], [`${x}_Objekt`, 'Objekt']])), Strom_Dach: 'Dachfläche', Pset_WallCommon: 'Wand' }
-const VERDECKT = ['Strom_Boden', 'Strom_Gekappt', 'Strom_Geschoss', 'Strom_Objekttyp', 'Strom_Import', 'Strom_Punkt', 'Strom_Netzplan']
+const VERDECKT = ['Strom_Boden', 'Strom_Gekappt', 'Strom_Geschoss', 'Strom_Objekttyp', 'Strom_Import', 'Strom_Punkt', 'Strom_Netzplan', 'Strom_Bauzeit']
 const wert = (v: unknown) => typeof v === 'number' ? (Number.isInteger(v) ? String(v) : m2(v)) : typeof v === 'boolean' ? (v ? 'ja' : 'nein') : String(v ?? '')
 const MASSE: Record<string, string> = { X: 'Ost–West', Y: 'Nord–Süd', Hoehe: 'Höhe', Unterkante: 'Unterkante', Oberkante: 'Oberkante', Volumen: 'Volumen' }
 
@@ -44,6 +45,7 @@ export default function Eigenschaften(p: Props & { zumNetz: (g: string) => void 
         {r && <RaumForm key={`${r.guid}-${sicht.version}`} {...p} code={r.code} />}
         {o?.inwand && <OeffnungForm key={`${o.guid}-${sicht.version}`} sicht={sicht} guid={o.guid} befehl={p.befehl} arbeitet={p.arbeitet} setAuswahl={p.setAuswahl} zurWand={p.zurWand} />}
         {wt && <WandForm key={`${wt.guid}-${sicht.version}`} sicht={sicht} guid={wt.guid} befehl={p.befehl} arbeitet={p.arbeitet} setAuswahl={p.setAuswahl} />}
+        {sicht.staende.length > 0 && !r && <details open={Boolean(sicht.zeiten[b.guid])}><summary>Baustand</summary><Bauzeitfeld key={`bz-${b.guid}-${sicht.version}`} sicht={sicht} guids={[b.guid]} befehl={p.befehl} arbeitet={p.arbeitet} /></details>}
         <Zugehoerig key={`z-${b.guid}-${sicht.version}`} {...p} guid={b.guid} />
         {b.masse && <details open><summary>Abmessungen</summary><dl>{Object.entries(b.masse).filter(([k, v]) => k !== 'Volumen' || v >= 0.001).map(([k, v]) => <div key={k}><dt>{MASSE[k] ?? k}</dt><dd>{m2(v)} {k === 'Volumen' ? 'm³' : 'm'}</dd></div>)}{b.material && <div><dt>Material</dt><dd>{b.material}</dd></div>}</dl></details>}
         {Object.entries(b.eigenschaften).filter(([n]) => !VERDECKT.includes(n)).map(([n, w]) => <details open={Boolean(GRUPPE[n])} key={n}><summary>{GRUPPE[n] ?? n}</summary><dl>{Object.entries(w).filter(([, v]) => v !== null && v !== '').map(([k, v]) => <div key={k} className={k === 'Annahme' ? 'annahme' : ''}><dt>{k.replace(/_/g, ' ')}</dt><dd>{k === 'Typ' ? TYPNAME[String(v)] ?? wert(v) : k === 'Von' || k === 'Nach' ? nameVon(sicht, String(v)) : wert(v)}</dd></div>)}</dl></details>)}
