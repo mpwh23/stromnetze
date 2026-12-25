@@ -80,6 +80,7 @@ export const iconSet169: Record<string, readonly [IconTone169, string]> = {
   "connect": ["power", "<rect x=\"3\" y=\"3.500\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"15\" y=\"14.500\" width=\"6\" height=\"6\" rx=\"1\"/><path class=\"a\" d=\"M6 9.500V17.500H15\"/>"],
   "camera": ["view", "<path class=\"at\" d=\"M3.500 8h4l1.500-2.500h6L16.500 8h4v11h-17z\"/><path d=\"M3.500 8h4l1.500-2.500h6L16.500 8h4v11h-17z\"/><circle class=\"a\" cx=\"12\" cy=\"13\" r=\"3.300\"/>"],
   "object": ["object", "<path class=\"at\" d=\"M4 8.500 12 4.500l8 4v8l-8 4-8-4z\"/><path d=\"M4 8.500 12 4.500l8 4v8l-8 4-8-4z\"/><path class=\"a\" d=\"M4 8.500l8 4 8-4M12 12.500v8\"/>"],
+  "schematic": ["power", "<rect x=\"2.500\" y=\"9\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"15.500\" y=\"3\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"15.500\" y=\"15\" width=\"6\" height=\"6\" rx=\"1\"/><path class=\"a\" d=\"M8.500 12h3.500M12 6v12M12 6h3.500M12 18h3.500\"/>"], // STROM185
   "zero-level": ["layer", "<path d=\"M3 17.5h18\"/><path class=\"at\" d=\"M7 8h10l-5 9.5z\"/><path class=\"a\" d=\"M7 8h10l-5 9.5z\"/>"],
 }
 /** Fruehere Namen (StromIcon150, v7-Sprite) auf das neue Set. */

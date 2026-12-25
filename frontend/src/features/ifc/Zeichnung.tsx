@@ -1,4 +1,5 @@
 // STROM184_ZEICHNUNG: Der Grundriss als Vektorzeichnung direkt aus dem Modell. Eine Ebene Geometrie (Modellkoordinaten), eine Ebene Schrift (Bildkoordinaten).
+import { hatZeichen, zeichen } from './Zeichen'
 import { memo, useMemo } from 'react'
 import { beschriftungsort, kasten, mitte, pfad, zuBild, type Lage } from './geo'
 import { GEWERK, m2, TYPNAME, type Einbau, type Oeffnung, type Punkt2, type Sicht } from './api'
@@ -21,6 +22,7 @@ export function symbol(typ: string, f: string): React.ReactNode {
   if (typ === 'heizkoerper') return <path d="M-.5 .02h1v.09h-1z" {...s} />; if (typ === 'waschbecken') return <path d="M-.27 0h.54v.25a.2 .2 0 0 1 -.2 .2h-.14a.2 .2 0 0 1 -.2 -.2z" {...s} />; if (typ === 'speicher') return <circle cx="0" cy=".3" r=".3" {...s} />
   if (typ === 'wallbox') return <path d="M-.15 0h.3v.15h-.3zM-.02 .12l.05 -.05h-.06l.05 -.05" {...s} />
   if (typ === 'durchfuehrung') return <><circle cx="0" cy=".0" r=".07" {...s} strokeDasharray="3 2" /></>
+  if (hatZeichen(typ)) return <><path d="M-.13 -.01h.26v.26h-.26z" fill="#fff" fillOpacity=".85" stroke="none" /><g transform="translate(-.128 .25) scale(.008 -.008)">{zeichen(typ, f)}</g></>      // STROM185
   return <>{k}<path d="M-.05 .05h.1v.1h-.1z" {...s} /></>
 }
 export function einbauLage(sicht: Sicht, e: Einbau): { x: number; y: number; dreh: number } {
@@ -39,7 +41,7 @@ export function Tuer({ o }: { o: Oeffnung }) {
 }
 
 /** Eine Ebene des Hauses in Modellkoordinaten */
-export const Ebene = memo(function Ebene({ sicht, geschoss, schichten, schatten, verstecken, gross = 1 }: { gross?: number; sicht: Sicht; geschoss: string; schichten: Schichten; schatten?: 'unten' | 'oben'; verstecken?: Set<string> }) {
+export const Ebene = memo(function Ebene({ sicht, geschoss, schichten, schatten, verstecken, gross = 1, ohneRaeume }: { gross?: number; ohneRaeume?: boolean; sicht: Sicht; geschoss: string; schichten: Schichten; schatten?: 'unten' | 'oben'; verstecken?: Set<string> }) {
   const g = sicht.geschosse.find((x) => x.name === geschoss)
   return useMemo(() => {
     if (!g) return null
@@ -51,7 +53,7 @@ export const Ebene = memo(function Ebene({ sicht, geschoss, schichten, schatten,
     const platte = sicht.bauteile.filter((b) => b.klasse === 'IfcSlab' && b.geschoss === geschoss && Math.abs(b.bis - z) < 0.3)
     return <g className="bp-ebene">
       {[...platten, ...platte].map((b) => b.grund.map((p, i) => <path key={b.guid + i} data-guid={b.guid} data-art="platte" d={pfad(p)} fill="#f8fafc" stroke="#cbd5e1" strokeWidth={0.8} {...NS} />))}
-      {raeume.map((r) => <path key={r.guid} data-guid={r.guid} data-art="raum" className="bp-raum" d={pfad(r.umriss)} fill={r.treppe ? '#fef9ec' : '#fffdf6'} stroke="none" />)}
+      {!ohneRaeume && raeume.map((r) => <path key={r.guid} data-guid={r.guid} data-art="raum" className="bp-raum" d={pfad(r.umriss)} fill={r.treppe ? '#fef9ec' : '#fffdf6'} stroke="none" />)}
       {sicht.treppen.map((t) => { const eigen = t.geschoss === geschoss; const da = t.stufen.filter((s) => (eigen ? s.z > z : s.z > z - 1.02 && s.z < z + 0.02 && t.stufen.some((q) => q.z < z - 0.5))); if (!da.length || (!eigen && t.stufen[0].z > z)) return null
         const vorn = (h: number) => (eigen ? h <= z + 1.02 : true); return <g key={t.guid} data-guid={eigen ? t.guid : undefined} data-art="treppe">{da.map((s, i) => <path key={i} d={pfad(s.umriss)} fill={vorn(s.z) ? '#f6ead6' : '#fbf6ec'} fillOpacity={vorn(s.z) ? 0.95 : 0.5} stroke="#8a6d3b" strokeOpacity={vorn(s.z) ? 1 : 0.45} strokeDasharray={vorn(s.z) ? undefined : '4 3'} strokeWidth={vorn(s.z) ? 1.1 : 0.8} {...NS} />)}
           <Lauflinie punkte={da.map((s) => mitte(s.umriss))} /></g> })}
@@ -60,12 +62,17 @@ export const Ebene = memo(function Ebene({ sicht, geschoss, schichten, schatten,
       {gelaender.map((b) => b.grund.map((p, i) => <path key={b.guid + i} data-guid={b.guid} data-art="teil" d={pfad(p)} fill="#e2e8f0" stroke="#475569" strokeWidth={0.9} {...NS} />))}
       {sicht.oeffnungen.filter((o) => o.geschoss === geschoss && o.inwand).map((o) => <g key={o.guid} data-guid={o.guid} data-art="oeffnung"><Tuer o={o} /></g>)}
       {sicht.dach.filter((d) => d.geschoss === geschoss).map((d) => { const w = d.richtung * Math.PI / 180; const t: Punkt2 = [-Math.sin(w) * d.laenge / 2, Math.cos(w) * d.laenge / 2]; const n: Punkt2 = [Math.cos(w) * 0.6, Math.sin(w) * 0.6]; return <g key={d.guid} data-guid={d.guid} data-art="dach"><path d={`M${d.x - t[0]} ${d.y - t[1]}L${d.x + t[0]} ${d.y + t[1]}`} stroke="transparent" strokeWidth={12} {...NS} /><path d={`M${d.x - t[0]} ${d.y - t[1]}L${d.x + t[0]} ${d.y + t[1]}M${d.x} ${d.y}l${n[0]} ${n[1]}m${-n[0] * .25 - n[1] * .18} ${-n[1] * .25 + n[0] * .18}L${d.x + n[0]} ${d.y + n[1]}l${-n[0] * .25 + n[1] * .18} ${-n[1] * .25 - n[0] * .18}`} fill="none" stroke="#b91c1c" strokeWidth={2.2} strokeDasharray="10 4" {...NS} /></g> })}
-      {schichten.objekte && sicht.objekte.filter((o) => o.geschoss === geschoss && an(o.guid)).map((o) => <g key={o.guid} data-guid={o.guid} data-art="objekt">{o.grund.map((p, i) => <path key={i} d={pfad(p)} fill="#d8ece9" fillOpacity=".9" stroke="#0f766e" strokeWidth={1.3} {...NS} />)}{o.eigen && <path d={`M${o.x} ${o.y}l${Math.sin(o.drehung * Math.PI / 180) * o.tiefe / 2} ${-Math.cos(o.drehung * Math.PI / 180) * o.tiefe / 2}`} stroke="#0f766e" strokeWidth={1} {...NS} />}</g>)}
+      {schichten.objekte && sicht.objekte.filter((o) => o.geschoss === geschoss && an(o.guid)).sort((a, b) => a.z + a.hoehe - b.z - b.hoehe).map((o) => <g key={o.guid} data-guid={o.guid} data-art="objekt">{o.grund.map((p, i) => <path key={i} d={pfad(p)} fill="#d8ece9" fillOpacity=".9" stroke="#0f766e" strokeWidth={1.3} {...NS} />)}<Teile o={o} sicht={sicht} />{o.eigen && <path d={`M${o.x} ${o.y}l${Math.sin(o.drehung * Math.PI / 180) * o.tiefe / 2} ${-Math.cos(o.drehung * Math.PI / 180) * o.tiefe / 2}`} stroke="#0f766e" strokeWidth={1} {...NS} />}</g>)}
       {schichten.leitungen && sicht.einbauten.filter((e) => e.punkte && Math.min(...e.punkte.map((q) => q[2])) < z + g.hoehe + 0.05 && Math.max(...e.punkte.map((q) => q[2])) > z - 0.05).map((e) => { const f = GEWERK[e.gewerk ?? ''] ?? '#111827'; const teil: Punkt2[][] = []; let l: Punkt2[] = []; e.punkte!.forEach((q, i) => { const drin = (k: number) => k > z - 0.06 && k < z + g.hoehe + 0.06; const v = e.punkte![i + 1]; if (v && (drin(q[2]) || drin(v[2]))) { if (!l.length) l.push([q[0], q[1]]); l.push([v[0], v[1]]) } else if (l.length) { teil.push(l); l = [] } }); if (l.length) teil.push(l); return <g key={e.guid} data-guid={e.guid} data-art="leitung">{teil.map((p, i) => <g key={i}><path d={pfad(p, false)} fill="none" stroke="transparent" strokeWidth={10} {...NS} /><path className="bp-leitung" d={pfad(p, false)} fill="none" stroke={f} strokeWidth={1.7} strokeDasharray={e.eigenschaften.Herkunft === 'vermutet' ? '7 4' : undefined} strokeLinejoin="round" {...NS} /></g>)}</g> })}
       {schichten.einbauten && sicht.einbauten.filter((e) => !e.punkte && raeume.some((r) => r.code === e.eigenschaften.Raum)).map((e) => { const l = einbauLage(sicht, e); const f = GEWERK[e.gewerk ?? ''] ?? '#111827'; return <g key={e.guid} data-guid={e.guid} data-art="einbau" className="bp-einbau" transform={`translate(${l.x} ${l.y}) rotate(${l.dreh * 180 / Math.PI}) scale(${gross})`}><circle cx="0" cy=".07" r=".17" fill="transparent" />{symbol(String(e.eigenschaften.Typ), f)}</g> })}
     </g>
-  }, [sicht, geschoss, schichten, schatten, verstecken, g, gross])
+  }, [sicht, geschoss, schichten, schatten, verstecken, g, gross, ohneRaeume])
 })
+/** STROM185: Umrisse der Einzelteile, damit Moebel im Plan erkennbar sind */
+function Teile({ o, sicht }: { o: Sicht['objekte'][number]; sicht: Sicht }) {
+  const d = o.typ ? sicht.objekttypen.find((t) => t.guid === o.typ)?.definition : null; if (!d?.teile || d.teile.length < 2) return null; const w = o.drehung * Math.PI / 180; const [c, s] = [Math.cos(w), Math.sin(w)]; const P = (x: number, y: number): Punkt2 => [o.x + x * c - y * s, o.y + x * s + y * c]
+  return <g pointerEvents="none">{[...d.teile].sort((a, b) => a.z + a.hoehe - b.z - b.hoehe).map((t, i) => { const e: Punkt2[] = t.form === 'zylinder' ? Array.from({ length: 24 }, (_, k) => P(t.x + Math.cos(k * Math.PI / 12) * t.breite / 2, t.y + Math.sin(k * Math.PI / 12) * t.tiefe / 2)) : ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([a, b]) => P(t.x + a * t.breite / 2, t.y + b * t.tiefe / 2)); return <path key={i} d={pfad(e)} fill={t.farbe ?? d.farbe ?? '#d8ece9'} fillOpacity=".55" stroke="#0f766e" strokeOpacity=".55" strokeWidth={0.7} {...NS} /> })}</g>
+}
 function Lauflinie({ punkte: p }: { punkte: Punkt2[] }) { if (p.length < 2) return null; const a = p[p.length - 2]; const b = p[p.length - 1]; const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; const u = [(b[0] - a[0]) / l * 0.13, (b[1] - a[1]) / l * 0.13]; return <path d={`${pfad(p, false)}M${b[0] - u[0] - u[1] * .7} ${b[1] - u[1] + u[0] * .7}L${b[0]} ${b[1]}L${b[0] - u[0] + u[1] * .7} ${b[1] - u[1] - u[0] * .7}`} fill="none" stroke="#8a6d3b" strokeWidth={1.1} pointerEvents="none" {...NS} /> }
 
 type Kette = { a: Punkt2; b: Punkt2; t: string }

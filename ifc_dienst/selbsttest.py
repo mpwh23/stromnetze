@@ -52,7 +52,15 @@ def main():
         assert ruf('GET', 'objekte/neu1/bericht')[0] == 200, 'Bericht'
         w = next(x for x in next(r for r in a['raeume'] if r['name'] == 'Küche')['waende'] if x['laenge'] > 3.9); c, b, _ = ruf('POST', 'objekte/neu1/befehle', dict(basis=3, befehle=[dict(befehl='einbau_anlegen', typ='durchfuehrung', ort=w['code'], links=.3, hoehe=2, durchmesser=.1), dict(befehl='bauteil_schieben', guid=a['objekte'][0]['guid'], dx=.05)])); assert c == 200, b
         c, b, _ = ruf('GET', 'objekte/neu1/sicherung'); assert c == 200 and b[:2] == b'PK', 'Sicherung'
-        assert ruf('POST', 'objekte/haus/wiederherstellen', dict(basis=5, version=1))[0] == 200, 'Wiederherstellen'
+        # Stand 185: Netzplan und Teilmodelle
+        B = lambda n, l: (lambda v: ruf('POST', f'objekte/{n}/befehle', dict(basis=v, befehle=l)))(json.loads(ruf('GET', f'objekte/{n}/stand')[1])['version']); N = lambda **k: dict(befehl='netz_anlegen', **k); V = lambda a, b: dict(befehl='netz_verbinden', von=a, nach=b)
+        c, b, _ = B('neu1', [dict(befehl='netz_aufnehmen', befehle=[N(typ='verteiler'), N(art='schutz', typ='ls', **{'in': '#0'}), N(typ='steckdose'), V('#1', '#2')])]); assert c == 200, b
+        x = json.loads(ruf('GET', 'objekte/neu1/ansicht')[1]); o = {k['typ']: k['guid'] for k in x['netz']['offen']}; assert len(o) == 2 and len(x['netz']['kanten']) == 1 and x['stromkreise'], 'Netzplan'
+        c, b, _ = B('neu1', [dict(befehl='netz_platzieren', guid=o['verteiler'], ort=w['code'], links=.8, hoehe=1.5), dict(befehl='netz_platzieren', guid=o['steckdose'], ort=w['code'], links=2.6, hoehe=.3), dict(befehl='netz_verlegen'), dict(befehl='objekt_anlegen', geschoss='EG', x=2, y=1.5, definition=dict(name='Tisch', kategorie='moebel', breite=1, tiefe=.6, hoehe=.7))]); assert c == 200, b
+        x = json.loads(ruf('GET', 'objekte/neu1/ansicht')[1]); assert not x['netz']['offen'] and not x['netz']['kanten'] and len(x['modelle']) == 2, 'Platzieren und Teilmodell'
+        c, b, _ = ruf('GET', f"objekte/neu1/ifc?modell={x['modelle'][1]['guid']}"); assert c == 200 and b'IFCFURNITURE' in b and b'IFCWALL(' not in b, 'Teilmodell ausgeben'
+        assert ruf('POST', 'objekte/haus/teilmodell?name=Einrichtung', b)[0] == 201, 'Teilmodell laden'
+        assert ruf('POST', 'objekte/haus/wiederherstellen', dict(basis=6, version=1))[0] == 200, 'Wiederherstellen'
         print(f'PASS Selbsttest IFC-Dienst ({time.time() - t0:.1f} s, ifcopenshell {ifcopenshell.version}, Python {sys.version.split()[0]})')
     finally: srv.shutdown(); shutil.rmtree(d)
 if __name__ == '__main__': sys.stderr = open(os.devnull, 'w') if '-v' not in sys.argv else sys.stderr; main()

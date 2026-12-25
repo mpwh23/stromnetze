@@ -101,7 +101,7 @@ export class Szene {
 
   zerstoeren() {
     this.ende = true; cancelAnimationFrame(this.bild); this.beob.disconnect(); this.o.dispose(); window.removeEventListener('keydown', this.taste); window.removeEventListener('keyup', this.tasteHoch)
-    this.leeren(this.wurzel); this.leeren(this.deckel); this.leeren(this.hilfe); this.leeren(this.griffe); this.r.dispose(); this.r.forceContextLoss(); this.r.domElement.remove(); this.schilder.remove()
+    this.leeren(this.luftgruppe); this.leeren(this.wurzel); this.leeren(this.deckel); this.leeren(this.hilfe); this.leeren(this.griffe); this.r.dispose(); this.r.forceContextLoss(); this.r.domElement.remove(); this.schilder.remove()
   }
   private leeren(g: THREE.Group) { g.traverse((o) => { const q = o as THREE.Mesh; q.geometry?.dispose(); const mt = q.material; if (Array.isArray(mt)) mt.forEach((x) => x.dispose()); else mt?.dispose() }); g.clear() }
   private groesse = () => {
@@ -117,11 +117,12 @@ export class Szene {
     const alt = new Set(this.teile.keys()); this.raeume = a.raeume; this.okff = new Map(a.geschosse.map((g) => [g.name, g.okff])); this.nord = a.nord
     for (const k of a.koerper) {
       const v = this.teile.get(k.guid)
-      if (v && v.k.v.length === k.v.length && v.k.v.every((x, i) => x === k.v[i])) { v.k = k; alt.delete(k.guid); continue }   // unveraendert: Netz behalten
+      if (v && v.k.v.length === k.v.length && v.k.v.every((x, i) => x === k.v[i]) && JSON.stringify(v.k.farben) === JSON.stringify(k.farben)) { v.k = k; alt.delete(k.guid); continue }   // unveraendert: Netz behalten
       if (v) this.raus(k.guid)
       alt.delete(k.guid)
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(k.v, 3)); g.setIndex(k.f)
       const flach = g.toNonIndexed(); g.dispose(); flach.computeVertexNormals(); flach.computeBoundingBox(); flach.computeBoundingSphere()
+      if (k.farben) { const c = new Float32Array(k.f.length * 4); const q = new THREE.Color(); let i = 0; for (const [r, gr, bl, t, n] of k.farben) { q.setRGB(r, gr, bl, THREE.SRGBColorSpace); for (let v = 0; v < n * 3 && i < c.length; v += 1) { c.set([q.r, q.g, q.b, 1 - t], i); i += 4 } } flach.setAttribute('color', new THREE.BufferAttribute(c, 4)) }      // STROM185: eigene Farbe je Teil
       const netz = new THREE.Mesh(flach, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, clippingPlanes: this.ebenen, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })); netz.userData.guid = k.guid
       const kanten = new THREE.LineSegments(new THREE.EdgesGeometry(flach, 25), new THREE.LineBasicMaterial({ color: '#334155', transparent: true, opacity: 0.55, clippingPlanes: this.ebenen })); netz.add(kanten); this.wurzel.add(netz)
       const b = flach.boundingBox!.clone(); this.teile.set(k.guid, { k, netz, kanten, box: b, mitte: b.getCenter(new THREE.Vector3()) })
@@ -140,6 +141,15 @@ export class Szene {
   setzeAnzeige(p: { sichtbar: (k: Koerper) => boolean; versatz: (g: string | null) => number; darstellung: Darstellung; farbe: (k: Koerper) => string | null; raumnamen: boolean; deckel: boolean; fang: boolean }) {
     this.sichtbar = p.sichtbar; this.versatz = p.versatz; this.darst = p.darstellung; this.farbe = p.farbe; this.zeigen = { ...this.zeigen, raumnamen: p.raumnamen, deckel: p.deckel, fang: p.fang }; this.zeichnen()
   }
+  private blassTeile = new Set<string>()
+  setzeBlass(g: Set<string>) { this.blassTeile = g; this.zeichnen() }
+  private luftgruppe = new THREE.Group()
+  /** Leitungen aus dem Netzplan, die noch keinen Weg haben */
+  setzeLuftlinien(l: { a: Punkt3; b: Punkt3; farbe: string }[]) {
+    this.leeren(this.luftgruppe); if (!this.luftgruppe.parent) this.s.add(this.luftgruppe)
+    for (const q of l) { const g = new THREE.BufferGeometry().setFromPoints([V(q.a), V(q.b)]); const m = new THREE.LineDashedMaterial({ color: q.farbe, dashSize: 0.12, gapSize: 0.1, depthTest: false, transparent: true, opacity: 0.9 }); const z = new THREE.Line(g, m); z.computeLineDistances(); z.renderOrder = 6; this.luftgruppe.add(z) }
+    this.neu()
+  }
   setzeAuswahl(g: string[]) { this.wahl = new Set(g); this.zeichnen(false) }
   /** Hoehe des Bauteils (Wandwachstum beim Flug) und Abstand der Geschosse */
   private stellen(t: Teil) { const v = this.versatz(t.k.geschoss); const w = this.wuchs; if (w >= 1) { if (t.netz.scale.z !== 1) t.netz.scale.z = 1; t.netz.position.z = v; return } const b = this.okff.get(t.k.geschoss ?? '') ?? 0; t.netz.scale.z = Math.max(w, 0.004); t.netz.position.z = b * (1 - t.netz.scale.z) + v * w }
@@ -147,11 +157,12 @@ export class Szene {
     const w = this.wahl.has(t.k.guid); const u = this.unter === t.k.guid; const mt = t.netz.material; const raum = t.k.klasse === 'IfcSpace'; const f = this.farbe(t.k)
     mt.color.set(this.darst === 'weiss' && !f ? '#f4f5f7' : f ?? new THREE.Color().setRGB(t.k.farbe[0], t.k.farbe[1], t.k.farbe[2], THREE.SRGBColorSpace))
     let d = 1 - t.k.farbe[3]; if (raum) d = 0.22; else if (this.darst === 'transparent') d = t.k.einbau ? 0.95 : 0.16; else if (this.darst === 'draht') d = 0.02; else if (t.k.klasse === 'IfcRoof' || t.k.klasse === 'IfcCovering') d = 1
+    const geist = this.blassTeile.has(t.k.guid); if (geist) d = Math.min(d, this.darst === 'draht' ? 0.02 : 0.13); const bunt = Boolean(t.k.farben) && !f && !w && this.darst !== 'weiss'; if (mt.vertexColors !== bunt) { mt.vertexColors = bunt; mt.needsUpdate = true } if (bunt) mt.color.set('#ffffff')
     if (w) { mt.color.lerp(WAHL, 0.75); d = Math.max(d, 0.55) }
     if (this.nurGeschoss !== null && (t.k.geschoss !== this.nurGeschoss || t.k.klasse === 'IfcRoof')) { d *= this.blende; t.netz.visible = this.blende > 0.02 && this.sichtbar(t.k) }
     mt.emissive.set(w ? '#7c2d12' : u ? '#334155' : '#000000'); mt.emissiveIntensity = w ? 0.35 : u ? 0.45 : 0
-    mt.opacity = d; const tr = d < 0.99; if (mt.transparent !== tr) { mt.transparent = tr; mt.needsUpdate = true } mt.depthWrite = d > 0.5
-    t.kanten.visible = this.darst !== 'flaechen' || w; t.kanten.material.color.set(w ? '#c2410c' : '#334155'); t.kanten.material.opacity = (w ? 1 : this.darst === 'draht' ? 0.8 : raum ? 0.25 : 0.55) * (this.nurGeschoss !== null && t.k.geschoss !== this.nurGeschoss ? this.blende : 1)
+    mt.opacity = d; const tr = d < 0.99 || (bunt && t.k.farben!.some((q) => q[3] > 0.01)); if (mt.transparent !== tr) { mt.transparent = tr; mt.needsUpdate = true } mt.depthWrite = d > 0.5
+    t.kanten.visible = this.darst !== 'flaechen' || w; t.kanten.material.color.set(w ? '#c2410c' : '#334155'); t.kanten.material.opacity = (w ? 1 : this.darst === 'draht' ? 0.8 : raum ? 0.25 : geist ? 0.16 : 0.55) * (this.nurGeschoss !== null && t.k.geschoss !== this.nurGeschoss ? this.blende : 1)
     t.netz.renderOrder = tr ? 2 : 0
   }
   private zeichnen(allesNeu = true) {
@@ -288,7 +299,7 @@ export class Szene {
     const b = this.r.domElement.getBoundingClientRect(); const c = new THREE.Raycaster(); c.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), this.kam); if (this.kam === this.orth) c.ray.origin.addScaledVector(c.ray.direction, -100); return c
   }
   private treffer(c: THREE.Raycaster, ohneRaum = true, ungeschnitten = false): (Treffer & { flaeche: THREE.Vector3[] }) | null {
-    const o: THREE.Object3D[] = []; for (const t of this.teile.values()) if (t.netz.visible && !(ohneRaum && t.k.klasse === 'IfcSpace')) o.push(t.netz)
+    const o: THREE.Object3D[] = []; for (const t of this.teile.values()) if (t.netz.visible && !this.blassTeile.has(t.k.guid) && !(ohneRaum && t.k.klasse === 'IfcSpace')) o.push(t.netz)
     for (const h of c.intersectObjects([...o, ...(ungeschnitten ? [] : this.deckel.children.filter((q) => (q as THREE.Mesh).isMesh))], false)) {
       if (!ungeschnitten && this.ebenen.some((p) => p.distanceToPoint(h.point) < -1e-4)) continue
       if (!h.object.userData.guid || !h.face) continue
@@ -438,13 +449,13 @@ export class Szene {
     akt.forEach((s, i) => {
       const n = V(s.n); const q = new THREE.Quaternion().setFromUnitVectors(n, new THREE.Vector3(0, 0, 1)); const zurueck = q.clone().invert(); const andere = this.ebenen.filter((_, k) => k !== i); const linien: number[] = []
       for (const t of this.teile.values()) {
-        if (!t.netz.visible || t.k.klasse === 'IfcSpace') continue
+        if (!t.netz.visible || t.k.klasse === 'IfcSpace' || this.blassTeile.has(t.k.guid)) continue
         const ringe = this.umrisse(t, n, s.pos, q); if (!ringe.length) continue
         for (const r of ringe) for (let k = 0; k < r.length; k += 1) { const a = r[k]; const b = r[(k + 1) % r.length]; for (const p of [a, b]) { const w = new THREE.Vector3(p.x, p.y, s.pos + 0.0015).applyQuaternion(zurueck); linien.push(w.x, w.y, w.z) } }
         // aussen/innen nach Schachtelungstiefe
         const tief = ringe.map((r, a) => ringe.filter((x, b) => a !== b && innen(r[0], x)).length); const formen: THREE.Shape[] = []
         ringe.forEach((r, a) => { if (tief[a] % 2) return; const f = new THREE.Shape(r); ringe.forEach((x, b) => { if (tief[b] === tief[a] + 1 && innen(x[0], r)) f.holes.push(new THREE.Path(x)) }); formen.push(f) })
-        const g = new THREE.ShapeGeometry(formen); g.translate(0, 0, s.pos + 0.001); g.applyQuaternion(zurueck); const c = t.netz.material.color.clone(); if (!this.wahl.has(t.k.guid)) c.lerp(new THREE.Color('#1f2937'), 0.22)
+        const g = new THREE.ShapeGeometry(formen); g.translate(0, 0, s.pos + 0.001); g.applyQuaternion(zurueck); const c = t.netz.material.vertexColors ? new THREE.Color().setRGB(t.k.farbe[0], t.k.farbe[1], t.k.farbe[2], THREE.SRGBColorSpace) : t.netz.material.color.clone(); if (!this.wahl.has(t.k.guid)) c.lerp(new THREE.Color('#1f2937'), 0.22)
         const d = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, clippingPlanes: andere })); d.userData.guid = t.k.guid; this.deckel.add(d)
       }
       if (linien.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(linien, 3)); const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#0f172a', clippingPlanes: andere })); l.renderOrder = 1; this.deckel.add(l) }

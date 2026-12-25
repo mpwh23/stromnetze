@@ -17,6 +17,13 @@ Jede Änderung legt eine neue, vollständige Datei ab. Alte Versionen bleiben li
 | `selbsttest.py` | Kurzer Test nach der Installation, braucht keine Hausdatei |
 | `test_ifc_dienst.py` | Alle Tests: `IFC_TESTMODELL=/pfad/haus.ifc python3 -m unittest` |
 
+## Teilmodelle und Netzplan (Update 185)
+
+- Ein Objekt hat einen gemeinsamen Arbeitsstand. Jedes Bauteil gehört zu genau einem Teilmodell. Im IFC ist das eine `IfcGroup` mit ObjectType `TEILMODELL` und dem Eigenschaftssatz `Strom_Teilmodell` (Farbe, Gesperrt, Nimmt, Quelle). Bauteile ohne Gruppe gehören zum Haus.
+- `GET /objekte/<id>/ifc?modell=<GUID|haus>` gibt ein Teilmodell als eigenständiges IFC aus, `POST /objekte/<id>/teilmodell?name=…` nimmt eine Datei als neues Teilmodell auf, `…?guid=…` tauscht den Inhalt aus.
+- Der Netzplan besteht aus Bauteilen und Leitungen desselben IFC. Noch nicht platziert heißt: ohne ObjectPlacement. Noch nicht verlegt heißt: Kabel- oder Rohrsegment ohne Körper. Die Angaben stehen in `Strom_Netzplan` (Typ, Offen, Art, Von, Nach, Lage_strom …). Beim Platzieren und Verlegen bleibt die GUID.
+- Hinter genau einem Leitungsschutzschalter liegende Teile bekommen von selbst dessen Stromkreis (`IfcDistributionCircuit`).
+
 ## Auf dem Pi
 
 - Programm `/opt/strom-ifc/app`, Python-Umgebung `/opt/strom-ifc/venv`, Daten `/var/lib/strom-ifc` (nur Benutzer `strom-ifc`)

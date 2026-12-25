@@ -3,9 +3,10 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import StromIcon from '../../components/StromIcon'
 import Ebenen, { type Sichtweise } from './Ebenen'
 import Uebersicht from './Uebersicht'
+import type { Vorgabe } from './Platzieren'
 import { Ebene, lochVon, Schrift, symbol, type Schichten } from './Zeichnung'
 import { abst, andocken, aufStrecke, einrasten, fangnetz, innen, kasten, matrix, pfad, rund, treppenstufen, wandabstaende, winkelfest, zuBild, zuModell, type Fang, type Lage, type Treppenform, type Treppenmass } from './geo'
-import { hinweistext, GEWERK, gemerkt, HOEHE, kennung, LEITUNGSART, m2, merken, SEITE, stelleFinden, TYPNAME, zahl, type Befehl, type Definition, type Punkt2, type Seite, type Sicht, type Stelle, type Typen } from './api'
+import { hinweistext, GEWERK, gemerkt, HOEHE, kennung, LEITUNGSART, m2, merken, SEITE, stelleFinden, TYPNAME, zahl, type Befehl, type Definition, type Punkt2, type Punkt3, type Seite, type Sicht, type Stelle, type Typen } from './api'
 
 export type Modus = 'grundriss' | 'objekte' | 'verteiler'
 export type Werk = 'auswahl' | 'raum' | 'polygon' | 'aussenwand' | 'wand' | 'aussparung' | 'oeffnung' | 'treppe' | 'dach' | 'messen' | 'abstand' | 'einbau' | 'platz' | 'verbinden' | 'leitung' | 'punkt'
@@ -23,7 +24,7 @@ type Zug = { x: number; y: number; bewegt: boolean; art: 'schieben' | 'rahmen' |
 type Grundflaeche = { x: number; y: number; breite: number; tiefe: number; drehung: number }
 type Vor = { formen: Punkt2[][]; text: string; hilfen: [Punkt2, Punkt2][]; ort?: Punkt2; ding?: Grundflaeche } | null
 
-export default function Blueprint(p: Props) {
+export default function Blueprint(p: Props & { vorgabe: Vorgabe | null; setVorgabe: (v: null) => void; blass: Sicht | null; luft: { guid: string; a: Punkt3; b: Punkt3; farbe: string; name: string }[] }) {
   const { sicht, auswahl, modus, geschoss } = p; const g = sicht.geschosse.find((x) => x.name === geschoss) ?? sicht.geschosse[0]
   const halter = useRef<HTMLDivElement>(null); const svg = useRef<SVGSVGElement>(null); const zeiger = useRef(new Map<number, { x: number; y: number }>()); const zug = useRef<Zug>(null); const leer = useRef(false)
   const [groesse, setGroesse] = useState({ w: 900, h: 600 }); const [sichtfeld, setSichtfeld] = useState<{ cx: number; cy: number; s: number; dreh: number }>({ cx: 0, cy: 0, s: 0, dreh: Number(gemerkt(`plandreh-${sicht.objekt}`) ?? 0) })
@@ -40,8 +41,10 @@ export default function Blueprint(p: Props) {
   const sichtweise = (w: Sichtweise) => { merken('ebenen', w); setWeise(w) }
   const netz = useMemo(() => (fang && g ? fangnetz(sicht, [g.name, ...(nachbarfang ? [...neben.u, ...neben.o].map((x) => x.name) : [])]) : null), [fang, nachbarfang, sicht, g, neben])
   const objektnetz = useCallback((ohne: string[]) => (fang && g ? fangnetz(sicht, [g.name], new Set(ohne)) : null), [fang, sicht, g])
-  const setWerk = (w: Werk) => { setWerkRoh(w); setPunkte([]); setVor(null); setTipp(''); setAbstandWand(null); if (w !== 'verbinden') p.setVon(null); if (w !== 'platz') p.setPlatz(null) }
-  useEffect(() => { if (p.platz) { setWerkRoh('platz'); setPunkte([]) } }, [p.platz]); useEffect(() => { setWerk(modus === 'verteiler' ? 'verbinden' : 'auswahl') }, [modus]); useEffect(() => { if (wRef.current !== 'leitung') setPunkte([]); setVor(null) }, [geschoss])
+  const setWerk = (w: Werk) => { setWerkRoh(w); setPunkte([]); setVor(null); setTipp(''); setAbstandWand(null); if (w !== 'verbinden') p.setVon(null); if (w !== 'platz') p.setPlatz(null); if (p.vorgabe) p.setVorgabe(null) }
+  useEffect(() => { if (p.platz) { setWerkRoh('platz'); setPunkte([]) } }, [p.platz]); useEffect(() => { if (!p.vorgabe) setWerk(modus === 'verteiler' ? 'verbinden' : 'auswahl') }, [modus]); const hatte = useRef(false)
+  useEffect(() => { if (p.vorgabe?.typ) { setWerkRoh('einbau'); setTyp(p.vorgabe.typ); setPunkte([]) } else if (!p.vorgabe && hatte.current && (wRef.current === 'einbau' || wRef.current === 'platz')) { setWerkRoh('auswahl'); setVor(null) } hatte.current = Boolean(p.vorgabe) }, [p.vorgabe?.nr])      // STROM185: Teil aus dem Netzplan
+  useEffect(() => { if (wRef.current !== 'leitung') setPunkte([]); setVor(null) }, [geschoss])
 
   // ---- Ausschnitt
   useLayoutEffect(() => { const h = halter.current; if (!h) return; const f = () => { if (h.clientWidth > 40 && h.clientHeight > 40) setGroesse({ w: h.clientWidth, h: h.clientHeight }) }; f(); const b = new ResizeObserver(f); b.observe(h); return () => b.disconnect() }, [])
@@ -210,7 +213,7 @@ export default function Blueprint(p: Props) {
   const knopf = (id: Werk, icon: string, t: string, titel = HILFE[id]) => <button type="button" className={werk === id ? 'an' : ''} aria-pressed={werk === id} title={titel} onClick={() => setWerk(werk === id && id !== 'auswahl' ? 'auswahl' : id)}><StromIcon name={icon} size={18} /><span>{t}</span></button>
   const haken = (k: keyof Schichten, t: string) => <label className="ifc-haken"><input type="checkbox" checked={schichten[k]} onChange={(e) => { const n = { ...schichten, [k]: e.target.checked }; setSchichten(n); merken('schichten', JSON.stringify(n)) }} />{t}</label>
   const feld = (t: string, w: string, s: (v: string) => void, b = 54) => <label className="bp-feld">{t}<input inputMode="decimal" value={w} style={{ width: b }} onChange={(e) => s(e.target.value)} /></label>
-  const hinweis = tipp ? `${tipp} m – Enter übernimmt` : werk === 'messen' && punkte.length === 2 ? `Abstand ${m2(abst(punkte[0], punkte[1]))} m · quer ${m2(Math.abs(punkte[1][0] - punkte[0][0]))} · längs ${m2(Math.abs(punkte[1][1] - punkte[0][1]))}` : werk === 'verbinden' && p.von ? `Von „${sicht.einbauten.find((x) => x.guid === p.von)?.name ?? sicht.objekte.find((x) => x.guid === p.von || x.anschluesse.some((a) => a.guid === p.von))?.name ?? ''}“ – jetzt das Ende anklicken.` : werk === 'abstand' && abstandWand ? 'Jetzt die Wand gegenüber anklicken.' : HILFE[werk]
+  const hinweis = p.vorgabe && (werk === 'einbau' || werk === 'platz') ? `„${p.vorgabe.name}“ platzieren: Stelle ${werk === 'platz' ? 'im Raum' : 'an der Wand'} anklicken.` : tipp ? `${tipp} m – Enter übernimmt` : werk === 'messen' && punkte.length === 2 ? `Abstand ${m2(abst(punkte[0], punkte[1]))} m · quer ${m2(Math.abs(punkte[1][0] - punkte[0][0]))} · längs ${m2(Math.abs(punkte[1][1] - punkte[0][1]))}` : werk === 'verbinden' && p.von ? `Von „${sicht.einbauten.find((x) => x.guid === p.von)?.name ?? sicht.objekte.find((x) => x.guid === p.von || x.anschluesse.some((a) => a.guid === p.von))?.name ?? ''}“ – jetzt das Ende anklicken.` : werk === 'abstand' && abstandWand ? 'Jetzt die Wand gegenüber anklicken.' : HILFE[werk]
   if (!g) return null
   return (
     <div className="ifc-2d bp">
@@ -237,7 +240,7 @@ export default function Blueprint(p: Props) {
         <svg ref={svg} width={lage.w} height={lage.h} style={{ cursor: zeigerbild }} onPointerDown={runter} onPointerMove={bewegt} onPointerUp={hoch} onPointerCancel={hoch} onContextMenu={(e) => e.preventDefault()} onDoubleClick={(e) => { const t = ziel(e); if (werk !== 'auswahl' || !t) return; const eb = sicht.einbauten.find((q) => q.guid === t.guid); if (eb?.seite) { p.zurWand(String(eb.eigenschaften.Ort)); return } if (['wand', 'oeffnung', 'raum'].includes(t.art)) { const s = stelleFinden(sicht.raeume, ...ort(e), null, g.name, null, 0.6); if (s) p.zurWand(s.wand.code) } }} role="application" aria-label={`Grundriss ${g.name}`}>
           <style>{`${auswahlCss ? `${auswahlCss.split(',').map((x) => `.bp ${x}>path,.bp path${x},.bp ${x}>g>path`).join(',')}{stroke:#ea580c;stroke-width:2.4px;vector-effect:non-scaling-stroke}.bp path.bp-raum:is(${auswahlCss}){fill:#ffedd5}` : ''}${vonCss ? `.bp ${vonCss}>path,.bp ${vonCss}>circle{stroke:#16a34a;stroke-width:3px}` : ''}`}</style>
           <rect width={lage.w} height={lage.h} fill="#f4f7fb" />{raster && <Raster lage={lage} />}
-          <g transform={matrix(lage)}>{neben.u.map((x) => <Ebene key={x.guid} sicht={sicht} geschoss={x.name} schichten={sch} schatten="unten" />)}{neben.o.map((x) => <Ebene key={x.guid} sicht={sicht} geschoss={x.name} schichten={sch} schatten="oben" />)}<Ebene sicht={sicht} geschoss={g.name} schichten={sch} gross={gross} />
+          <g transform={matrix(lage)}>{neben.u.map((x) => <Ebene key={x.guid} sicht={sicht} geschoss={x.name} schichten={sch} schatten="unten" />)}{neben.o.map((x) => <Ebene key={x.guid} sicht={sicht} geschoss={x.name} schichten={sch} schatten="oben" />)}<Ebene sicht={sicht} geschoss={g.name} schichten={sch} gross={gross} />{p.blass && <g opacity={0.32} pointerEvents="none"><Ebene sicht={p.blass} geschoss={g.name} schichten={sch} gross={gross} ohneRaeume /></g>}
             {modus === 'verteiler' && sicht.objekte.filter((o) => o.geschoss === g.name).flatMap((o) => o.anschluesse).map((a) => <g key={a.guid} data-guid={a.guid} data-art="anschluss"><circle cx={a.lage[0]} cy={a.lage[1]} r={Math.max(0.05, px(6))} fill="#fff" stroke={GEWERK[a.gewerk] ?? '#111'} strokeWidth={2.4} vectorEffect="non-scaling-stroke" /><title>{a.name}</title></g>)}
             {werk === 'treppe' && stu?.map((s) => <path key={s.nr} d={pfad(s.punkte)} fill="rgba(251,146,60,.2)" stroke="#ea580c" strokeWidth={1.2} vectorEffect="non-scaling-stroke" />)}
           </g>
@@ -252,6 +255,7 @@ export default function Blueprint(p: Props) {
             {l0 && ein && ['raum', 'aussparung', 'treppe'].includes(werk) && <>{linien(rechteck(l0, ein), true, '#ea580c', werk === 'treppe' ? 'none' : undefined)}{masszahl(l0, [ein[0], l0[1]], 'a')}{masszahl([ein[0], l0[1]], ein, 'b')}{werk === 'raum' && <text x={S([(l0[0] + ein[0]) / 2, 0])[0]} y={(S(l0)[1] + S(ein)[1]) / 2 + 5} textAnchor="middle" className="bp-zahl">{m2(Math.abs((ein[0] - l0[0]) * (ein[1] - l0[1])), 2)} m²</text>}</>}
             {punkte.length > 0 && ['polygon', 'aussenwand', 'wand', 'messen', 'dach', 'leitung'].includes(werk) && <>{linien([...punkte, ...(ein && !(werk === 'messen' && punkte.length > 1) ? [werk === 'leitung' && letzt ? ein : ein] : [])], false)}{punkte.slice(1).map((q, i) => masszahl(punkte[i], q, i))}{ein && letzt && !(werk === 'messen' && punkte.length > 1) && masszahl(letzt, ein, 'e')}{punkte.map((q, i) => <circle key={i} cx={S(q)[0]} cy={S(q)[1]} r={i === 0 && punkte.length > 2 ? 6 : 4} fill={i === 0 ? '#fff' : '#ea580c'} stroke="#ea580c" strokeWidth={2} />)}</>}
             {maus && !['auswahl', 'platz', 'verbinden', 'abstand', 'punkt'].includes(werk) && <circle cx={S(maus.p)[0]} cy={S(maus.p)[1]} r={maus.art === 'ecke' ? 6 : 4} fill="none" stroke={maus.art === 'ecke' ? '#dc2626' : maus.art === 'raster' ? '#64748b' : '#0ea5e9'} strokeWidth={2} />}
+            {modus === 'verteiler' && p.luft.filter((l) => [l.a, l.b].some((q) => q[2] > g.okff - 0.1 && q[2] < g.okff + g.hoehe + 0.1)).map((l) => <path key={l.guid} d={`M${S(l.a).join(' ')}L${S(l.b).join(' ')}`} stroke={l.farbe} strokeWidth={1.5} strokeDasharray="2 5" strokeLinecap="round" />)}
             {vonLage && maus && werk === 'verbinden' && <path d={`M${S(vonLage).join(' ')}L${S(maus.p).join(' ')}`} stroke="#16a34a" strokeWidth={2} strokeDasharray="6 4" />}
           </g>
           {raum1 && !p.arbeitet && (g.auto || raum1.umriss.length < 40) && raum1.umriss.map((a, i) => { const b = raum1.umriss[(i + 1) % raum1.umriss.length]; const [x, y] = S([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); const l = abst(a, b) * lage.s; if (l < 26) return null; const q = Math.abs(S(a)[0] - S(b)[0]) > Math.abs(S(a)[1] - S(b)[1]); return <g key={i}><rect data-kante={i} data-raum={raum1.guid} x={x - 7} y={y - 7} width={14} height={14} rx={3} className="bp-griff" style={{ cursor: q ? 'ns-resize' : 'ew-resize' }} /><text x={x} y={y} dy={q ? (S(a)[0] < S(b)[0] ? -11 : 20) : 4} dx={q ? 0 : S(a)[1] < S(b)[1] ? 12 : -12} textAnchor={q ? 'middle' : S(a)[1] < S(b)[1] ? 'start' : 'end'} className="bp-zahl" pointerEvents="none">{m2(abst(a, b))}</text></g> })}

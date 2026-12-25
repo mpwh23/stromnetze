@@ -134,7 +134,7 @@ def bericht(m):
         z[kategorie(e, bool(U.get_pset(e, m.PSET)) and not e.is_a('IfcFlowSegment'))] += 1
     el = [e for e in f.by_type('IfcElement') if not e.is_a('IfcOpeningElement')]; l = [e for e in el if e.Representation and not m.heil(e)]
     if l: H('fehler', f'{len(l)} Bauteile haben einen Körper, der sich nicht berechnen lässt', l)
-    l = [e for e in el if not e.Representation and not e.is_a('IfcElementAssembly') and not e.is_a('IfcProtectiveDevice') and not getattr(e, 'Decomposes', ())]
+    l = [e for e in el if not e.Representation and not m._np(e) and not e.is_a('IfcElementAssembly') and not e.is_a('IfcProtectiveDevice') and not getattr(e, 'Decomposes', ())]
     if l: H('info', f'{len(l)} Bauteile haben keinen Körper und sind nur in den Listen sichtbar', l)
     l = [e for e in el if e.Representation and U.get_container(e) is None and not getattr(e, 'Decomposes', ())]
     if l: H('warnung', f'{len(l)} Bauteile gehören zu keinem Geschoss', l)

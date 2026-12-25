@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import Wandmass from './Bezug'
 import { AnnahmeForm, BauteilForm, TreppeForm } from './Bauteile'
-import { adresse, bauteil, fotoHochladen, gemerkt, klasseName, m2, merken, SEITE, TYPNAME, zahl, type Bauteil, type Befehl, type Dach, type Einbau, type Sicht } from './api'
+import { adresse, bauteil, fotoHochladen, gemerkt, klasseName, m2, merken, modellVon, SEITE, TYPNAME, zahl, type Bauteil, type Befehl, type Dach, type Einbau, type Sicht } from './api'
 import { OeffnungForm, WandForm } from './Bauen'
 import { ObjektForm } from './Objekte'
 import { nameVon } from './Verbinden'
@@ -11,11 +11,11 @@ import { verkleinern } from './Wandblatt'
 
 type Props = { sicht: Sicht; auswahl: string[]; setAuswahl: (g: string[]) => void; befehl: (l: Befehl[], was: string) => Promise<string[] | null>; zurWand: (c: string) => void; zeig: (g: string[]) => void; onZu: () => void; arbeitet: boolean; onFehler: (t: string) => void }
 const GRUPPE: Record<string, string> = { ...Object.fromEntries(['Haus415', 'Strom'].flatMap((x) => [[x, 'Hausmodell'], [`${x}_Einbau`, 'Erfasst'], [`${x}_Notiz`, 'Notiz'], [`${x}_Stromkreis`, 'Stromkreis'], [`${x}_Schutz`, 'Schutzgerät'], [`${x}_Objekt`, 'Objekt']])), Strom_Dach: 'Dachfläche', Pset_WallCommon: 'Wand' }
-const VERDECKT = ['Strom_Boden', 'Strom_Gekappt', 'Strom_Geschoss', 'Strom_Objekttyp', 'Strom_Import', 'Strom_Punkt']
+const VERDECKT = ['Strom_Boden', 'Strom_Gekappt', 'Strom_Geschoss', 'Strom_Objekttyp', 'Strom_Import', 'Strom_Punkt', 'Strom_Netzplan']
 const wert = (v: unknown) => typeof v === 'number' ? (Number.isInteger(v) ? String(v) : m2(v)) : typeof v === 'boolean' ? (v ? 'ja' : 'nein') : String(v ?? '')
 const MASSE: Record<string, string> = { X: 'Ost–West', Y: 'Nord–Süd', Hoehe: 'Höhe', Unterkante: 'Unterkante', Oberkante: 'Oberkante', Volumen: 'Volumen' }
 
-export default function Eigenschaften(p: Props) {
+export default function Eigenschaften(p: Props & { zumNetz: (g: string) => void }) {
   const { sicht, auswahl } = p; const guid = auswahl.length === 1 ? auswahl[0] : null
   const [auf, setAuf] = useState(gemerkt('eigen-auf') === 'ja'); const [b, setB] = useState<Bauteil | null>(null); const [fehler, setFehler] = useState('')
   useEffect(() => { let da = true; setFehler(''); if (!guid) { setB(null); return } setB((v) => (v?.guid === guid ? v : null)); bauteil(sicht.objekt, guid).then((x) => { if (da) setB(x) }, (e: Error) => { if (da) setFehler(e.message) }); return () => { da = false } }, [guid, sicht])
@@ -44,6 +44,7 @@ export default function Eigenschaften(p: Props) {
         {r && <RaumForm key={`${r.guid}-${sicht.version}`} {...p} code={r.code} />}
         {o?.inwand && <OeffnungForm key={`${o.guid}-${sicht.version}`} sicht={sicht} guid={o.guid} befehl={p.befehl} arbeitet={p.arbeitet} setAuswahl={p.setAuswahl} zurWand={p.zurWand} />}
         {wt && <WandForm key={`${wt.guid}-${sicht.version}`} sicht={sicht} guid={wt.guid} befehl={p.befehl} arbeitet={p.arbeitet} setAuswahl={p.setAuswahl} />}
+        <Zugehoerig key={`z-${b.guid}-${sicht.version}`} {...p} guid={b.guid} />
         {b.masse && <details open><summary>Abmessungen</summary><dl>{Object.entries(b.masse).filter(([k, v]) => k !== 'Volumen' || v >= 0.001).map(([k, v]) => <div key={k}><dt>{MASSE[k] ?? k}</dt><dd>{m2(v)} {k === 'Volumen' ? 'm³' : 'm'}</dd></div>)}{b.material && <div><dt>Material</dt><dd>{b.material}</dd></div>}</dl></details>}
         {Object.entries(b.eigenschaften).filter(([n]) => !VERDECKT.includes(n)).map(([n, w]) => <details open={Boolean(GRUPPE[n])} key={n}><summary>{GRUPPE[n] ?? n}</summary><dl>{Object.entries(w).filter(([, v]) => v !== null && v !== '').map(([k, v]) => <div key={k} className={k === 'Annahme' ? 'annahme' : ''}><dt>{k.replace(/_/g, ' ')}</dt><dd>{k === 'Typ' ? TYPNAME[String(v)] ?? wert(v) : k === 'Von' || k === 'Nach' ? nameVon(sicht, String(v)) : wert(v)}</dd></div>)}</dl></details>)}
         {b.gruppen.length > 0 && <details open><summary>Gehört zu</summary><ul>{b.gruppen.map((g) => <li key={g}>{g}</li>)}</ul></details>}
@@ -55,6 +56,13 @@ export default function Eigenschaften(p: Props) {
   )
 }
 
+/** STROM185: Teilmodell und Netzplan */
+function Zugehoerig({ sicht, guid, befehl, arbeitet, zumNetz, setAuswahl }: Props & { guid: string; zumNetz: (g: string) => void }) {
+  const k = sicht.koerper.find((x) => x.guid === guid); if (!k || k.klasse === 'IfcSpace') return null; const bau = ['IfcWall', 'IfcSlab', 'IfcRoof', 'IfcDoor', 'IfcWindow'].includes(k.klasse); const e = sicht.einbauten.find((x) => x.guid === guid); const o = sicht.objekte.find((x) => x.guid === guid)
+  const netz = Boolean((e && e.eigenschaften.Typ !== 'durchfuehrung' && (!e.punkte || e.eigenschaften.Von)) || o?.anschluesse.length); const an = sicht.einbauten.some((x) => x.punkte && [guid, ...(o?.anschluesse.map((a) => a.guid) ?? [])].some((g) => x.eigenschaften.Von === g || x.eigenschaften.Nach === g)) || sicht.netz.kanten.some((x) => [guid, ...(o?.anschluesse.map((a) => a.guid) ?? [])].some((g) => x.von === g || x.nach === g))
+  return <>{!bau && sicht.modelle.length > 1 && <label className="ifc-feld">Teilmodell<select value={modellVon(sicht, guid)} disabled={arbeitet} onChange={(x) => { const m = sicht.modelle.find((q) => q.guid === x.target.value)!; void befehl([{ befehl: 'modell_zuordnen', guids: [guid], modell: m.guid }], `Nach „${m.name}“ verschoben`) }}>{sicht.modelle.map((m) => <option key={m.guid} value={m.guid}>{m.name}</option>)}</select></label>}
+    {netz && <div className="ifc-knoepfe"><button type="button" className="leise" onClick={() => zumNetz(guid)}>Im Netzplan{!an && !e?.punkte ? ' verbinden' : ' zeigen'}</button><button type="button" className="leise" disabled={arbeitet} title={e?.punkte ? 'Der Weg verschwindet, die Verbindung bleibt im Netzplan' : 'Nimmt das Teil aus dem Haus. Im Netzplan bleibt es mit allen Verbindungen.'} onClick={() => void befehl([{ befehl: 'netz_abnehmen', guid }], e?.punkte ? 'Leitung ist wieder zu verlegen' : 'Wieder zu platzieren').then((r) => { if (r) setAuswahl([]) })}>{e?.punkte ? 'Weg aufheben' : 'Platz aufheben'}</button></div>}</>
+}
 export function Kreiswahl({ sicht, guids, wert: w, befehl, arbeitet }: { sicht: Sicht; guids: string[]; wert: string; befehl: Props['befehl']; arbeitet: boolean }) {
   return <label className="ifc-feld">Stromkreis<select value={w} disabled={arbeitet || !sicht.stromkreise.length} onChange={(e) => { if (e.target.value) void befehl(guids.map((guid) => ({ befehl: 'kreis_zuordnen', guid, kreis: e.target.value })), `Stromkreis ${e.target.value} zugeordnet`) }}><option value="">{sicht.stromkreise.length ? 'noch offen' : 'noch keine Kreise angelegt'}</option>{sicht.stromkreise.map((k) => <option key={k.guid}>{k.name}</option>)}</select></label>
 }

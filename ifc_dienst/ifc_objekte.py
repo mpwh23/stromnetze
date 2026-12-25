@@ -37,7 +37,7 @@ class Objekte:
         if art not in OBJEKTART: raise _fehler('Kategorie unbekannt', moeglich=list(OBJEKTART))
         z = lambda q, k, lo, hi, v=None: round(_zahl(q.get(k, v), k, lo, hi), 4)
         a = dict(name=name, kategorie=art, breite=z(d, 'breite', .01, 60), tiefe=z(d, 'tiefe', .005, 60), hoehe=z(d, 'hoehe', .005, 30), unterkante=z(d, 'unterkante', -10, 30, 0), form='zylinder' if d.get('form') == 'zylinder' else 'quader', hersteller=str(d.get('hersteller') or '')[:80], modell=str(d.get('modell') or '')[:80], notiz=str(d.get('notiz') or '')[:500], teile=[], anschluesse=[])
-        for q in (d.get('teile') or [])[:40]: a['teile'].append(dict(x=z(q, 'x', -60, 60, 0), y=z(q, 'y', -60, 60, 0), z=z(q, 'z', -30, 30, 0), breite=z(q, 'breite', .005, 60), tiefe=z(q, 'tiefe', .005, 60), hoehe=z(q, 'hoehe', .005, 30), form='zylinder' if q.get('form') == 'zylinder' else 'quader'))
+        for q in (d.get('teile') or [])[:80]: a['teile'].append(dict(x=z(q, 'x', -60, 60, 0), y=z(q, 'y', -60, 60, 0), z=z(q, 'z', -30, 30, 0), breite=z(q, 'breite', .001, 60), tiefe=z(q, 'tiefe', .001, 60), hoehe=z(q, 'hoehe', .001, 30), form='zylinder' if q.get('form') == 'zylinder' else 'quader', **({'farbe': q['farbe'].lower()} if re.fullmatch('#[0-9a-fA-F]{6}', str(q.get('farbe') or '')) else {}), **({'glas': True} if q.get('glas') else {})))
         for q in (d.get('anschluesse') or [])[:30]: a['anschluesse'].append(dict(name=str(q.get('name') or 'Anschluss')[:60], gewerk=str(q.get('gewerk') or 'EL')[:2].upper(), x=z(q, 'x', -60, 60, 0), y=z(q, 'y', -60, 60, 0), z=z(q, 'z', -30, 30, 0), richtung=q.get('richtung') if q.get('richtung') in ('ein', 'aus') else 'beide'))
         f = str(d.get('farbe') or '')
         if re.fullmatch('#[0-9a-fA-F]{6}', f): a['farbe'] = f.lower()
@@ -75,6 +75,9 @@ class Objekte:
             k.append(f.createIfcExtrudedAreaSolid(pr, f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((float(q['x']), float(q['y']), float(q['z']))), None, None), f.createIfcDirection((0., 0., 1.)), float(q['hoehe'])))
         if e.Representation: alt = e.Representation; e.Representation = None; s._darstellung_weg(alt)
         e.Representation = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(s._body(), 'Body', 'SweptSolid', k)])
+        rgb = lambda c: tuple(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        for q, i in zip(teile, k):                                              # eigene Farbe je Teil
+            if q.get('farbe') or q.get('glas'): f.createIfcStyledItem(i, [s._stil('Teil', rgb(q.get('farbe') or '#bcd6e2'), .6 if q.get('glas') else 0.)], None)
         c = d.get('farbe'); s._faerben(e, rgb=tuple(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)) if c else OBJEKTART[d['kategorie']][2])
         if e.is_a('IfcDistributionElement'):
             da = {p.Name: p for r in e.IsNestedBy for p in r.RelatedObjects if p.is_a('IfcDistributionPort')}; M = PL.get_local_placement(e.ObjectPlacement)
@@ -142,13 +145,14 @@ class Objekte:
     def _an(s, g):
         """Leitungen, die an einem Einbau, Objekt oder Anschluss haengen"""
         ids = {g}
-        try: ids |= {p.GlobalId for r in getattr(s.f.by_guid(g), 'IsNestedBy', ()) for p in r.RelatedObjects}
+        try: o = s.f.by_guid(g); ids |= {p.GlobalId for r in (*getattr(o, 'IsNestedBy', ()), *getattr(o, 'IsDecomposedBy', ())) for p in r.RelatedObjects}
         except Exception: pass
         return [e for e in s.f.by_type('IfcFlowSegment') if (lambda p: p.get('Von') in ids or p.get('Nach') in ids)(U.get_pset(e, s.PSET) or {})]
     def _ende(s, g):
         """Lage eines Verbindungsendes und sein Raum: (e, xyz, Raum oder None, Name)"""
-        e = s.hole(g)
-        if not e.is_a('IfcProduct') or not e.ObjectPlacement: raise _fehler('Dort lässt sich nichts anschließen')
+        e = s.hole(g); w = s._eltern(e) if e.is_a('IfcProtectiveDevice') or e.is_a('IfcCableFitting') else e
+        if w != e: return (e, *s._ende(w.GlobalId)[1:3], f'{w.Name} {e.Name}')          # Schutzgeraet im Verteiler, Klemme in der Dose
+        if not e.is_a('IfcProduct') or not e.ObjectPlacement: raise _fehler(f'„{e.Name}“ hat noch keinen Platz im Haus' if e.is_a('IfcElement') else 'Dort lässt sich nichts anschließen')
         o = PL.get_local_placement(e.ObjectPlacement)[:3, 3]; p = U.get_pset(e, s.PSET) or {}; r = s.raeume.get(p.get('Raum')) if p.get('Raum') else None; name = e.Name or e.is_a()
         if e.is_a('IfcDistributionPort'): h = next((r.RelatingObject for r in e.Nests), None); name = f'{h.Name} {e.Name}' if h else name
         elif not p: k = s._kasten(e); o = np.array([k['x'], k['y'], k['z'] + k['hoehe'] / 2])
@@ -264,7 +268,11 @@ class Objekte:
         """von, nach (Einbau, Objekt oder Anschluss), art, zone (Abstand zur Decke), stromkreis, direkt"""
         if b.get('von') == b.get('nach'): raise _fehler('Anfang und Ende sind gleich')
         A, B = s._ende(b.get('von')), s._ende(b.get('nach')); zone = _zahl(b.get('zone', 0.3), 'zone', 0.02, 2.4); art = str(b.get('art') or 'kabel').lower(); P = s._route(A[1], B[1], A[2], B[2], zone, bool(b.get('direkt')))
-        g = {A[0].GlobalId, B[0].GlobalId}; da = next((e for e in s._an(A[0].GlobalId) if {(U.get_pset(e, s.PSET) or {}).get(k) for k in ('Von', 'Nach')} == g and (U.get_pset(e, s.PSET) or {}).get('Typ') == art), None)
+        if not b.get('_ohne'):                                                   # steht schon im Netzplan: diese Leitung bekommt ihren Weg
+            for e in s.f.by_type('IfcFlowSegment'):
+                q = s._np(e)
+                if q.get('Offen') and q.get('Art') == art and {s._eltern(s.hole(q['Von'])), s._eltern(s.hole(q['Nach']))} == {s._eltern(A[0]), s._eltern(B[0])}: return s.netz_verlegen(dict(guids=[e.GlobalId], zone=zone, direkt=b.get('direkt'), herkunft=b.get('herkunft')))
+        g = {A[0].GlobalId, B[0].GlobalId}; da = None if b.get('_ohne') else next((e for e in s._an(A[0].GlobalId) if {(U.get_pset(e, s.PSET) or {}).get(k) for k in ('Von', 'Nach')} == g and (U.get_pset(e, s.PSET) or {}).get('Typ') == art), None)
         if da: raise _fehler('Diese Verbindung gibt es schon', 409, guid=da.GlobalId)
         r = A[2] or B[2]; name = str(b.get('name') or '').strip() or f'{A[3]} – {B[3]}'; kreis = lambda e: next((x.RelatingGroup.Name for x in e.HasAssignments if x.is_a('IfcRelAssignsToGroup') and x.RelatingGroup.is_a('IfcDistributionCircuit')), None)
         elektro = art in ('kabel',); K = b.get('stromkreis') or (next((kreis(e[0]) for e in (A, B) if kreis(e[0]) and not e[0].is_a('IfcElectricDistributionBoard')), None) if elektro else None); b = dict(b, stromkreis=K)

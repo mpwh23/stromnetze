@@ -67,14 +67,15 @@ import type { AdminSettingsUpdate, AdminUserUpdate, AppSettings, AppUser, Floor,
 
 // STROM182_IFC: Ansichten aus dem IFC-Modell, erst beim ersten Oeffnen geladen
 const IfcBereich182 = lazy(() => import('./features/ifc/IfcBereich'))
-const IFC_ANSICHT182: Record<ViewMode, IfcAnsicht> = { floorplan: 'grundriss', wall: 'wand', board: 'verteiler', threeD: '3d', model: 'daten', objects: 'objekte' }
-const IFC_MODUS182: Record<IfcAnsicht, ViewMode> = { grundriss: 'floorplan', wand: 'wall', verteiler: 'board', '3d': 'threeD', daten: 'model', objekte: 'objects' }
+const IFC_ANSICHT182: Record<ViewMode, IfcAnsicht> = { floorplan: 'grundriss', wall: 'wand', board: 'verteiler', threeD: '3d', model: 'daten', objects: 'objekte', network: 'netz' }
+const IFC_MODUS182: Record<IfcAnsicht, ViewMode> = { grundriss: 'floorplan', wand: 'wall', verteiler: 'board', '3d': 'threeD', daten: 'model', objekte: 'objects', netz: 'network' }
 
 const viewModes: { id: ViewMode; label: string }[] = [
   { id: 'floorplan', label: 'Blueprint' },
   { id: 'wall', label: 'Wanddetail' },
   { id: 'objects', label: 'Objekte' }, // STROM184_IFC
-  { id: 'board', label: 'Verteiler' },
+  { id: 'network', label: 'Netzplan' }, // STROM185_IFC
+  { id: 'board', label: 'Leitungen' },
   { id: 'threeD', label: '3D Haus' },
   { id: 'model', label: 'IFC-Modell' },
 ]
@@ -856,7 +857,7 @@ export function App() {
   const [ifcDa182, setIfcDa182] = useState<{ id: string; da: boolean } | null>(null)
   const [klassisch182, setKlassisch182] = useState(false)
   const ifcAktiv182 = Boolean(selectedObject && ifcDa182?.id === selectedObject.id && ifcDa182.da && !klassisch182)
-  const ifcAnsicht182 = Boolean(selectedObject && (ifcAktiv182 || viewMode === 'model' || viewMode === 'objects'))
+  const ifcAnsicht182 = Boolean(selectedObject && (ifcAktiv182 || viewMode === 'model' || viewMode === 'objects' || viewMode === 'network'))
   const ifcPrueft184 = Boolean(selectedObject && ifcDa182?.id !== selectedObject.id)
   useEffect(() => {
     const id = selectedObject?.id
@@ -872,7 +873,7 @@ export function App() {
     if (!selectedObject) return
     ifcMerken(`klassisch-${selectedObject.id}`, an ? '1' : '0')
     setKlassisch182(an)
-    if (an && (viewMode === 'model' || viewMode === 'objects' || viewMode === 'board')) setViewMode('floorplan')
+    if (an && (viewMode === 'model' || viewMode === 'objects' || viewMode === 'network' || viewMode === 'board')) setViewMode('floorplan')
   }
   const hasWallDetailAccess = Boolean(selectedObject && (ifcAktiv182 || (floor && blueprintRoomCount > 0)))
 
@@ -891,7 +892,7 @@ export function App() {
   function handleViewModeClick(mode: ViewMode) {
     if(exitPreview158)return // prevent overlapping mode changes during reverse flight/fade
     if (!canUseViewMode(mode)) return
-    if (ifcAktiv182 || mode === 'model' || viewMode === 'model' || mode === 'objects' || viewMode === 'objects') { setEnterPreview150(null); setViewMode(mode); return } // STROM184_IFC: den Kameraflug macht der IFC-Bereich
+    if (ifcAktiv182 || mode === 'model' || viewMode === 'model' || mode === 'objects' || viewMode === 'objects' || mode === 'network' || viewMode === 'network') { setEnterPreview150(null); setViewMode(mode); return } // STROM184_IFC: den Kameraflug macht der IFC-Bereich
     // STROM165_WALL_ZOOM_RESTORE: exakter Blueprint-Zoom nach der klassischen Wandansicht.
     if (viewMode === 'wall' && mode !== 'wall' && floor) restoreBlueprintZoomAfterWall165(floor.id)
     // STROM150_CAMERA_NAV: finish the bird's-eye flyover before unmounting 3D.
@@ -1426,7 +1427,7 @@ function AdminPanel({
             </label>
             <input value={effectiveSettings.debugUserName} placeholder="Nutzername" onChange={(event) => void guarded(() => onUpdateSettings({ debugUserName: event.target.value }))} />
             <select value={effectiveSettings.debugViewMode} onChange={(event) => void guarded(() => onUpdateSettings({ debugViewMode: event.target.value as ViewMode }))}>
-              {viewModes.filter((mode) => mode.id !== 'model' && mode.id !== 'objects').map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
+              {viewModes.filter((mode) => mode.id !== 'model' && mode.id !== 'objects' && mode.id !== 'network').map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
             </select>
           </div>
         </section>
@@ -9226,9 +9227,10 @@ function roomToPayload(room: Room) {
 function viewModeIcon(mode: ViewMode) {
   if (mode === 'floorplan') return <StromIcon name="blueprint" title="Blueprint" />
   if (mode === 'wall') return <StromIcon name="wall-detail" title="Wanddetail" />
-  if (mode === 'board') return <StromIcon name="lightning" title="Verteiler" />
+  if (mode === 'board') return <StromIcon name="cable" title="Leitungen" />
   if (mode === 'model') return <StromIcon name="layers-all" title="IFC-Modell" />
   if (mode === 'objects') return <StromIcon name="object" title="Objekte" />
+  if (mode === 'network') return <StromIcon name="schematic" title="Netzplan" />
   return <StromIcon name="cube" title="3D-Haus" />
 }
 

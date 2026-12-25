@@ -46,6 +46,12 @@ TYPEN = {
     'wandleuchte': ('IfcLightFixture', 'DIRECTIONSOURCE', 0.20, 0.20, 0.12, 'EL'), 'antennendose': ('IfcOutlet', 'AUDIOVISUALOUTLET', 0.08, 0.08, 0.045, 'DA'), 'telefondose': ('IfcOutlet', 'COMMUNICATIONSOUTLET', 0.08, 0.08, 0.045, 'DA'),
     'sprechstelle': ('IfcCommunicationsAppliance', 'NOTDEFINED', 0.10, 0.20, 0.04, 'DA'), 'thermostat': ('IfcUnitaryControlElement', 'THERMOSTAT', 0.08, 0.08, 0.03, 'HZ'), 'rauchmelder': ('IfcSensor', 'SMOKESENSOR', 0.11, 0.11, 0.04, 'EL'), 'bewegungsmelder': ('IfcSensor', 'MOVEMENTSENSOR', 0.08, 0.08, 0.05, 'EL'), 'wallbox': ('IfcElectricAppliance', 'NOTDEFINED', 0.30, 0.45, 0.15, 'EL'),
     'kaltwasser': ('IfcPipeFitting', 'EXIT', 0.05, 0.05, 0.06, 'KW'), 'warmwasser': ('IfcPipeFitting', 'EXIT', 0.05, 0.05, 0.06, 'WW'), 'abfluss': ('IfcPipeFitting', 'ENTRY', 0.06, 0.06, 0.05, 'AW'), 'heizungsanschluss': ('IfcPipeFitting', 'EXIT', 0.10, 0.05, 0.05, 'HZ'),
+    # STROM185: Netzplan
+    'hausanschluss_strom': ('IfcJunctionBox', 'POWER', 0.30, 0.45, 0.16, 'EL'), 'potentialausgleich': ('IfcJunctionBox', 'POWER', 0.18, 0.06, 0.05, 'EL'), 'motor': ('IfcElectricMotor', 'NOTDEFINED', 0.12, 0.12, 0.12, 'EL'),
+    'hausanschluss_wasser': ('IfcPipeFitting', 'ENTRY', 0.12, 0.12, 0.12, 'KW'), 'wasserfilter': ('IfcFilter', 'WATERFILTER', 0.12, 0.32, 0.14, 'KW'), 'druckminderer': ('IfcValve', 'PRESSUREREDUCING', 0.10, 0.14, 0.10, 'KW'), 'rueckschlagventil': ('IfcValve', 'CHECK', 0.08, 0.06, 0.06, 'KW'), 'tstueck': ('IfcPipeFitting', 'JUNCTION', 0.05, 0.05, 0.05, 'KW'), 'wasserverteiler': ('IfcPipeFitting', 'JUNCTION', 0.40, 0.12, 0.10, 'KW'), 'aussenhahn': ('IfcValve', 'DRAWOFFCOCK', 0.06, 0.10, 0.12, 'KW'), 'kanalanschluss': ('IfcPipeFitting', 'EXIT', 0.16, 0.16, 0.10, 'AW'), 'bodenablauf': ('IfcWasteTerminal', 'FLOORTRAP', 0.15, 0.15, 0.03, 'AW'), 'zirkulationspumpe': ('IfcPump', 'CIRCULATOR', 0.12, 0.12, 0.14, 'WW'),
+    'hausanschluss_gas': ('IfcPipeFitting', 'ENTRY', 0.12, 0.12, 0.12, 'GA'), 'gaszaehler': ('IfcFlowMeter', 'GASMETER', 0.30, 0.32, 0.18, 'GA'), 'gashahn': ('IfcValve', 'GASCOCK', 0.08, 0.10, 0.08, 'GA'), 'gasregler': ('IfcValve', 'PRESSUREREDUCING', 0.14, 0.12, 0.12, 'GA'), 'gasverteiler': ('IfcPipeFitting', 'JUNCTION', 0.05, 0.05, 0.05, 'GA'), 'gasanschluss': ('IfcPipeFitting', 'EXIT', 0.05, 0.05, 0.06, 'GA'),
+    'heizkreisverteiler': ('IfcPipeFitting', 'JUNCTION', 0.60, 0.40, 0.12, 'HZ'), 'umwaelzpumpe': ('IfcPump', 'CIRCULATOR', 0.14, 0.16, 0.16, 'HZ'), 'ausdehnungsgefaess': ('IfcTank', 'EXPANSION', 0.35, 0.45, 0.30, 'HZ'), 'mischventil': ('IfcValve', 'MIXING', 0.10, 0.12, 0.10, 'HZ'),
+    'hausanschluss_daten': ('IfcJunctionBox', 'DATA', 0.12, 0.18, 0.05, 'DA'), 'router': ('IfcCommunicationsAppliance', 'ROUTER', 0.25, 0.18, 0.05, 'DA'), 'netzwerkswitch': ('IfcCommunicationsAppliance', 'NETWORKHUB', 0.30, 0.05, 0.12, 'DA'), 'patchfeld': ('IfcJunctionBox', 'DATA', 0.30, 0.05, 0.10, 'DA'), 'accesspoint': ('IfcCommunicationsAppliance', 'NETWORKAPPLIANCE', 0.18, 0.18, 0.04, 'DA'), 'kamera': ('IfcAudioVisualAppliance', 'CAMERA', 0.08, 0.08, 0.12, 'DA'),
     'zuluft': ('IfcAirTerminal', 'DIFFUSER', 0.13, 0.13, 0.03, 'LU'), 'abluft': ('IfcAirTerminal', 'GRILLE', 0.13, 0.13, 0.03, 'LU'), 'durchfuehrung': ('IfcBuildingElementProxy', 'PROVISIONFORVOID', 0.12, 0.12, 0.05, 'EL'),
 }
 # Typ -> (Name, Gruppe, uebliche Hoehe ueber dem Fussboden)
@@ -54,11 +60,16 @@ TYPINFO = {'steckdose': ('Steckdose', 'Strom', .3), 'doppelsteckdose': ('Doppels
            'leuchte': ('Leuchte', 'Licht', 2.0), 'wandleuchte': ('Wandleuchte', 'Licht', 1.8), 'datendose': ('Datendose', 'Daten', .3), 'antennendose': ('Antennendose', 'Daten', .3), 'telefondose': ('Telefondose', 'Daten', .3), 'sprechstelle': ('Türsprechstelle', 'Daten', 1.4),
            'kaltwasser': ('Kaltwasseranschluss', 'Wasser', .55), 'warmwasser': ('Warmwasseranschluss', 'Wasser', .55), 'abfluss': ('Abfluss', 'Wasser', .5), 'absperrhahn': ('Absperrhahn', 'Wasser', 1.), 'wasserzaehler': ('Wasserzähler', 'Wasser', 1.), 'waschbecken': ('Waschbecken', 'Wasser', .85),
            'heizkoerper': ('Heizkörper', 'Heizung und Luft', .45), 'heizungsanschluss': ('Heizungsanschluss', 'Heizung und Luft', .15), 'speicher': ('Speicher', 'Heizung und Luft', .75), 'zuluft': ('Zuluft', 'Heizung und Luft', 2.2), 'abluft': ('Abluft', 'Heizung und Luft', 2.2),
+           'hausanschluss_strom': ('Hausanschluss Strom', 'Verteilung', 1.2), 'potentialausgleich': ('Potentialausgleich', 'Verteilung', .5), 'motor': ('Rollladenmotor', 'Strom', 2.3),
+           'hausanschluss_wasser': ('Hausanschluss Wasser', 'Wasser', .6), 'wasserfilter': ('Wasserfilter', 'Wasser', 1.), 'druckminderer': ('Druckminderer', 'Wasser', 1.), 'rueckschlagventil': ('Rückschlagventil', 'Wasser', 1.), 'tstueck': ('T-Stück', 'Wasser', .3), 'wasserverteiler': ('Wasserverteiler', 'Wasser', 1.), 'aussenhahn': ('Außenwasserhahn', 'Wasser', .6), 'kanalanschluss': ('Kanalanschluss', 'Wasser', .2), 'bodenablauf': ('Bodenablauf', 'Wasser', .02), 'zirkulationspumpe': ('Zirkulationspumpe', 'Wasser', 1.),
+           'hausanschluss_gas': ('Hausanschluss Gas', 'Gas', .8), 'gaszaehler': ('Gaszähler', 'Gas', 1.4), 'gashahn': ('Gashahn', 'Gas', 1.2), 'gasregler': ('Gasregler', 'Gas', 1.4), 'gasverteiler': ('Gas-T-Stück', 'Gas', 1.), 'gasanschluss': ('Gasanschluss', 'Gas', .8),
+           'heizkreisverteiler': ('Heizkreisverteiler', 'Heizung und Luft', .6), 'umwaelzpumpe': ('Umwälzpumpe', 'Heizung und Luft', 1.), 'ausdehnungsgefaess': ('Ausdehnungsgefäß', 'Heizung und Luft', 1.), 'mischventil': ('Mischventil', 'Heizung und Luft', 1.),
+           'hausanschluss_daten': ('Hausanschluss Daten', 'Daten', 1.2), 'router': ('Router', 'Daten', 1.4), 'netzwerkswitch': ('Netzwerk-Switch', 'Daten', 1.4), 'patchfeld': ('Patchfeld', 'Daten', 1.4), 'accesspoint': ('WLAN-Accesspoint', 'Daten', 2.3), 'kamera': ('Kamera', 'Daten', 2.4),
            'verteiler': ('Verteiler', 'Verteilung', 1.5), 'stromzaehler': ('Stromzähler', 'Verteilung', 1.5), 'durchfuehrung': ('Durchführung', 'Verteilung', 1.)}
 LEITUNG = {  # Art -> (Klasse, PredefinedType, Durchmesser, Gewerk)
     'kabel': ('IfcCableSegment', 'CABLESEGMENT', 0.010, 'EL'), 'datenkabel': ('IfcCableSegment', 'CABLESEGMENT', 0.007, 'DA'),
-    'rohr': ('IfcPipeSegment', 'RIGIDSEGMENT', 0.022, 'KW'), 'warmwasserrohr': ('IfcPipeSegment', 'RIGIDSEGMENT', 0.022, 'WW'), 'heizungsrohr': ('IfcPipeSegment', 'RIGIDSEGMENT', 0.022, 'HZ'), 'abwasserrohr': ('IfcPipeSegment', 'RIGIDSEGMENT', 0.110, 'AW'), 'leerrohr': ('IfcCableCarrierSegment', 'CONDUITSEGMENT', 0.025, 'EL'), 'luftkanal': ('IfcDuctSegment', 'RIGIDSEGMENT', 0.125, 'LU')}
-SCHUTZ = {'ls': 'CIRCUITBREAKER', 'fi': 'RESIDUALCURRENTSWITCH', 'fi/ls': 'RESIDUALCURRENTCIRCUITBREAKER', 'sicherung': 'FUSEDISCONNECTOR', 'überspannung': 'VARISTOR'}
+    'rohr': ('IfcPipeSegment', 'RIGIDSEGMENT', 0.022, 'KW'), 'warmwasserrohr': ('IfcPipeSegment', 'RIGIDSEGMENT', 0.022, 'WW'), 'heizungsrohr': ('IfcPipeSegment', 'RIGIDSEGMENT', 0.022, 'HZ'), 'gasrohr': ('IfcPipeSegment', 'RIGIDSEGMENT', 0.022, 'GA'), 'abwasserrohr': ('IfcPipeSegment', 'RIGIDSEGMENT', 0.110, 'AW'), 'leerrohr': ('IfcCableCarrierSegment', 'CONDUITSEGMENT', 0.025, 'EL'), 'luftkanal': ('IfcDuctSegment', 'RIGIDSEGMENT', 0.125, 'LU')}
+SCHUTZ = {'ls': 'CIRCUITBREAKER', 'fi': 'RESIDUALCURRENTSWITCH', 'fi/ls': 'RESIDUALCURRENTCIRCUITBREAKER', 'sicherung': 'FUSEDISCONNECTOR', 'überspannung': 'VARISTOR', 'hauptschalter': 'NOTDEFINED'}
 ART = {v: k.upper() if len(k) < 6 else k.capitalize() for k, v in SCHUTZ.items()}
 HERKUNFT = ('gemessen', 'foto', 'plan', 'vermutet')
 
@@ -82,12 +93,23 @@ def _r(v, n=3): return round(float(v), n) + 0.0
 def _form(e, s):
     """Netz und Farbe eines Bauteils"""
     k = ifcopenshell.geom.create_shape(s, e); return _aus_form(k)
+class Farbe(list):
+    """Farbe des Bauteils; teile = [[r, g, b, t, Dreiecke] ...], wenn seine Koerper verschieden gefaerbt sind"""
+    teile = None
 def _aus_form(k):
-    g = k.geometry; f = [0.75, 0.75, 0.75, 0.0]
+    g = k.geometry; f = Farbe([0.75, 0.75, 0.75, 0.0]); alle = []
     for m in g.materials:
         try: t = float(m.transparency)
         except (TypeError, ValueError): t = 0.0
-        f = [_r(m.diffuse.r()), _r(m.diffuse.g()), _r(m.diffuse.b()), _r(0.0 if math.isnan(t) else t, 2)]; break
+        alle.append([_r(m.diffuse.r()), _r(m.diffuse.g()), _r(m.diffuse.b()), _r(0.0 if math.isnan(t) else t, 2)])
+    if alle:
+        f = Farbe(alle[0]); ids = list(g.material_ids)
+        if len(alle) > 1 and len({tuple(alle[i]) for i in set(ids) if 0 <= i < len(alle)}) > 1:
+            f.teile = []; vor = None
+            for i in ids:
+                c = alle[i] if 0 <= i < len(alle) else alle[0]
+                if c is vor: f.teile[-1][4] += 1
+                else: f.teile.append([*c, 1]); vor = c
     return np.array(g.verts).reshape(-1, 3), np.array(g.faces).reshape(-1, 3), f
 
 
@@ -129,8 +151,10 @@ from ifc_bau import Bau, stock_von
 from ifc_zeichnen import GEWERKE, Zeichnen, kurz
 from ifc_objekte import KAT, Objekte, kategorie
 from ifc_bauteil import Bauteil
+from ifc_modelle import Modelle
+from ifc_netz import Netz
 
-class Modell(Zeichnen, Objekte, Bauteil, Bau):
+class Modell(Zeichnen, Objekte, Bauteil, Modelle, Netz, Bau):
     def __init__(s, pfad=None, daten=None, ifc=None):
         try:
             s.f = ifc or (ifcopenshell.open(pfad) if pfad else ifcopenshell.file.from_string(daten.decode('utf-8', 'replace') if isinstance(daten, bytes) else daten))
@@ -252,7 +276,7 @@ class Modell(Zeichnen, Objekte, Bauteil, Bau):
                  name=next((x.Name or x.LongName for x in s.f.by_type('IfcProject')), None), nord=list(s.nord), eigen=s.P == 'Strom', treppen=[], dach=[], bauteile=[],
                  oeffnungen=[], einbauten=[q for q in (s.einbau(e) for e in s.f.by_type('IfcElement')) if q],
                  gewerke=[dict(guid=g.GlobalId, kuerzel=g.ObjectType, name=g.Name) for g in s.f.by_type('IfcDistributionSystem') if g.is_a() == 'IfcDistributionSystem'],
-                 stromkreise=[s.kreis(k) for k in s.f.by_type('IfcDistributionCircuit')], verteiler=s.verteiler(), koerper=[], objekte=s._objektliste(), objekttypen=[dict(guid=x.GlobalId, anzahl=len(U.get_types(x)), definition=s._typdef(x)) for x in s._objekttypen()], punkte=s._punkteliste(), fotos=s._fotoliste(), annahmen=s._annahmenliste())
+                 stromkreise=[s.kreis(k) for k in s.f.by_type('IfcDistributionCircuit')], verteiler=s.verteiler(), koerper=[], objekte=s._objektliste(), objekttypen=[dict(guid=x.GlobalId, anzahl=len(U.get_types(x)), definition=s._typdef(x)) for x in s._objekttypen()], punkte=s._punkteliste(), fotos=s._fotoliste(), annahmen=s._annahmenliste(), modelle=s._modellliste(), zuteil=s._zuteil(), netz=s._netzsicht())
         for e in s.f.by_type('IfcDoor') + s.f.by_type('IfcWindow'):
             if not s.heil(e): continue
             v, _ = s.netz(e); lo, hi = v.min(0), v.max(0); c = stock_von(e)
@@ -291,7 +315,7 @@ class Modell(Zeichnen, Objekte, Bauteil, Bau):
                     p = U.get_psets(e, psets_only=True); gr = [r.RelatingGroup for r in e.HasAssignments if r.is_a('IfcRelAssignsToGroup')]
                     wirt = next((r.RelatingOpeningElement.VoidsElements[0].RelatingBuildingElement.GlobalId for r in getattr(e, 'FillsVoids', ()) if r.RelatingOpeningElement.VoidsElements), None)
                     a['koerper'].append(dict(guid=e.GlobalId, klasse=e.is_a(), name=e.Name, geschoss=c.Name if c else None, herkunft=(p.get(s.P) or p.get(s.PSET) or {}).get('Herkunft'), annahme=(p.get(s.P) or {}).get('Annahme'),
-                                             gruppen=[g.GlobalId for g in gr], farbe=s.form(e)[2], einbau=s.PSET in p, kat=kategorie(e, s.PSET in p and not e.is_a('IfcFlowSegment')), wirt=wirt, v=[_r(x) for x in v.ravel()], f=[int(i) for i in fc.ravel()]))
+                                             gruppen=[g.GlobalId for g in gr], farbe=s.form(e)[2], **({'farben': s.form(e)[2].teile} if getattr(s.form(e)[2], 'teile', None) else {}), einbau=s.PSET in p, kat=kategorie(e, s.PSET in p and not e.is_a('IfcFlowSegment')), wirt=wirt, v=[_r(x) for x in v.ravel()], f=[int(i) for i in fc.ravel()]))
             for r in s.raeume.values():
                 v, fc = s.netz(r['ifc'])
                 a['koerper'].append(dict(guid=r['ifc'].GlobalId, klasse='IfcSpace', name=f"{r['code']} {r['name']}", geschoss=r['geschoss'], herkunft=None, annahme=None, gruppen=[], farbe=[0.95, 0.85, 0.45, 0.75], einbau=False, kat='raeume', wirt=None, v=[_r(x) for x in v.ravel()], f=[int(i) for i in fc.ravel()]))
@@ -351,7 +375,7 @@ class Modell(Zeichnen, Objekte, Bauteil, Bau):
     def verteiler(s):
         aus = []
         for b in s.f.by_type('IfcElectricDistributionBoard'):
-            g = [dict(guid=x.GlobalId, name=x.Name, art=ART.get(x.PredefinedType, x.PredefinedType), eigenschaften={a: w for a, w in U.get_psets(x).get(s.P + '_Schutz', {}).items() if a != 'id'}) for r in b.IsDecomposedBy for x in r.RelatedObjects]
+            g = [dict(guid=x.GlobalId, name=x.Name, art=ART.get(x.PredefinedType, x.PredefinedType), eigenschaften={a: w for a, w in U.get_psets(x).get(s.P + '_Schutz', {}).items() if a != 'id'}) for r in b.IsDecomposedBy for x in r.RelatedObjects if not x.is_a('IfcCableFitting')]      # Klemmen stehen im Netzplan
             g.sort(key=lambda q: (q['eigenschaften'].get('Reihe', 1), q['eigenschaften'].get('Platz', 1))); c = stock_von(b)
             aus.append(dict(guid=b.GlobalId, name=b.Name, geschoss=c.Name if c else None, geraete=g))
         return aus
@@ -562,7 +586,7 @@ class Modell(Zeichnen, Objekte, Bauteil, Bau):
         g = k.GlobalId; api('system.remove_system', s.f, system=k); return g
 
     def schutz_anlegen(s, b):
-        v = s._erfasst(b.get('verteiler'))
+        v = s.hole(b.get('verteiler'))
         if not v.is_a('IfcElectricDistributionBoard'): raise Fehler('Schutzgeräte gehören in einen Verteiler')
         art = str(b.get('art', '')).lower()
         if art not in SCHUTZ: raise Fehler(f'Schutzgerät „{art}“ unbekannt', moeglich=sorted(SCHUTZ))
@@ -651,10 +675,10 @@ class Modell(Zeichnen, Objekte, Bauteil, Bau):
         if 'Anschlag_X' in p: s._pset(e, s.P, {k: _r(p[k] + t[0 if k.endswith('X') else 1]) for k in ('Anschlag_X', 'Anschlag_Y', 'Offen_X', 'Offen_Y')})
         s._pset(e, s.P + '_Notiz', dict(Notiz=f'verschoben um {um:.3f} m nach {SEITE_NAME[ri]}', Datum=datetime.date.today().isoformat())); return e.GlobalId
 
-    BEFEHLE = (*Bau.BAU, *Zeichnen.ZEICHNEN, *Objekte.OBJEKTE, *Bauteil.BAUTEIL, 'kreis_aendern', 'kreis_loeschen', 'schutz_anlegen', 'schutz_loeschen', 'leitung_auto', 'raum_aendern', 'notiz_setzen', 'oeffnung_verschieben', 'einbau_anlegen', 'einbau_verschieben', 'einbau_aendern', 'einbau_mass', 'einbau_loeschen', 'kreis_anlegen', 'kreis_zuordnen', 'leitung_anlegen')
+    BEFEHLE = (*Bau.BAU, *Zeichnen.ZEICHNEN, *Objekte.OBJEKTE, *Bauteil.BAUTEIL, *Modelle.MODELLE, *Netz.NETZ, 'kreis_aendern', 'kreis_loeschen', 'schutz_anlegen', 'schutz_loeschen', 'leitung_auto', 'raum_aendern', 'notiz_setzen', 'oeffnung_verschieben', 'einbau_anlegen', 'einbau_verschieben', 'einbau_aendern', 'einbau_mass', 'einbau_loeschen', 'kreis_anlegen', 'kreis_zuordnen', 'leitung_anlegen')
     def befehl(s, b):
         if not isinstance(b, dict) or b.get('befehl') not in s.BEFEHLE: raise Fehler('Befehl unbekannt', moeglich=list(s.BEFEHLE))
-        g = getattr(s, b['befehl'])(b); s._formen.pop(g, None); s._sicht = None; s._warte = []; return g
+        s._gesperrt(b); vor = {e.id() for e in s.f.by_type('IfcElement')}; g = getattr(s, b['befehl'])(b); s._netz_aufraeumen(); s._neue_zuordnen(vor, b); s._formen.pop(g, None); s._sicht = None; s._warte = []; return g
 
     def pruefen(s):
         lg = ifcopenshell.validate.json_logger(); ifcopenshell.validate.validate(s.f, lg)
@@ -798,8 +822,8 @@ class Ablage:
             if len(s._cache) > 4: s._cache.clear()
             s._cache[k] = json.dumps(dict(objekt=objekt, version=v, **s.modell(objekt, v).sicht()), ensure_ascii=False, separators=(',', ':')).encode()
         return s._cache[k]
-    def _schreiben(s, objekt, m, version, wer, was, aend=None):
-        o = s._o(objekt); os.makedirs(o, exist_ok=True); vor = getattr(m, 'alt_befunde', None) or s._befunde(objekt); bef = [b for b in m.pruefen() if re.sub(r'#\d+', '#', b) not in vor]
+    def _schreiben(s, objekt, m, version, wer, was, aend=None, geprueft=False):
+        o = s._o(objekt); os.makedirs(o, exist_ok=True); vor = getattr(m, 'alt_befunde', None) or s._befunde(objekt); bef = [] if geprueft else [b for b in m.pruefen() if re.sub(r'#\d+', '#', b) not in vor]
         if bef: raise Fehler('Ergebnis wäre kein gültiges IFC, nichts gespeichert', 422, befunde=bef[:10])
         if getattr(m, 'alt_befunde', None):
             bekannt = sorted(m.alt_befunde | s._befunde(objekt))
@@ -892,8 +916,26 @@ class Ablage:
                     vor.append(dict(nr=i + 1, ok=False, fehler=str(e), **{k: w for k, w in e.daten.items() if k == 'moeglich'}))
             if nur_pruefen: return dict(version=v, gespeichert=False, vorschau=vor)
             m.boden_nachfuehren()
-            e = s._schreiben(objekt, m, v + 1, wer, was or ', '.join(sorted({q['befehl'] for q in liste})), dict(befehle=len(liste)))
+            e = s._schreiben(objekt, m, v + 1, wer, was or ', '.join(sorted({q['befehl'] for q in liste})), dict(befehle=len(liste)), geprueft=all(q['befehl'] == 'netz_lage' for q in liste))      # nur Lage im Netzplan: am Bau aendert sich nichts
             s._weiter(objekt, v + 1, m); return dict(e, ergebnis=erg, **(dict(gemischt=mit) if mit is not None else {}))
+    def teilmodell(s, objekt, daten, name=None, guid=None, nur=None, lage=None, quelle=None, wer=None):
+        """Zweite IFC-Datei neben das Haus legen (name) oder ein Teilmodell durch eine neue Fassung ersetzen (guid)"""
+        import ifc_analyse, math
+        with s.sperre(objekt):
+            v = s.aktuell(objekt); daten, fotos, _ = s._auspacken(daten); f, tat = ifc_analyse.lesen(daten); q = Modell(ifc=f); m = s.modell(objekt, v, frisch=True); alt = s.modell(objekt, v)
+            fremd = {re.sub(r'#\d+', '#', b) for b in q.pruefen()}; q.vorrechnen(); T = np.eye(4); l = lage or {}; w = math.radians(zahl(l.get('drehung') or 0, 'drehung', -360, 360)); T[:2, :2] = [[math.cos(w), -math.sin(w)], [math.sin(w), math.cos(w)]]; T[:3, 3] = [zahl(l.get(k) or 0, k, -1e4, 1e4) for k in ('dx', 'dy', 'dz')]
+            P = [PL.get_local_placement(e.ObjectPlacement)[:2, 3] for e in f.by_type('IfcElement') if e.ObjectPlacement]
+            if P and not l:                                                      # Landeskoordinaten: Mitte auf das Haus legen
+                c = np.median(np.array(P), axis=0)
+                if math.hypot(*c) > 1000: h = np.median(np.array([PL.get_local_placement(e.ObjectPlacement)[:2, 3] for e in m.f.by_type('IfcElement') if e.ObjectPlacement] or [[0, 0]]), axis=0); T[:2, 3] = h - c; tat.append('Lage in Landeskoordinaten: Mitte auf das Haus gelegt')
+            if guid: g = m._modell(guid); m._leeren(g, kabel=False) if g is not None else None; m._pset(g, 'Strom_Teilmodell', dict(Quelle=str(quelle or '')[:200])) if g is not None else None
+            else: g = m.hole(m.modell_anlegen(dict(name=name or 'Teilmodell', quelle=quelle)))
+            if g is None: raise Fehler('Das Haus selbst lässt sich hier nicht ersetzen. Dafür gibt es „IFC laden“.')
+            r = m.teil_einlesen(q, g, nur=set(nur) if nur else None, T=T); da = {e.GlobalId for e in m.f.by_type('IfcObjectDefinition')}
+            m._alleweg([e.GlobalId for e in m.f.by_type('IfcFlowSegment') if any(x and x not in da for x in m._kabelpsets(e)[:2])]); n = g.Name; gg = g.GlobalId
+            m = Modell(daten=m.f.to_string()); m._formen = {k: x for k, x in alt._formen.items() if k in da and k not in {o.GlobalId for t in m._tm() if t.GlobalId == gg for o in m._tminhalt(t)}}; m.alt_befunde = s._befunde(objekt) | fremd
+            z = sum(r['zahl'].values()); e = s._schreiben(objekt, m, v + 1, wer, f'Teilmodell „{n}“ {"ersetzt" if guid else "geladen"}: {z} Bauteile'); s._beigaben(objekt, fotos, None); s._weiter(objekt, v + 1, m)
+            return dict(e, guid=gg, zahl=r['zahl'], ohne_form=r['ohne_form'], schritte=tat)
     def importieren(s, objekt, daten, basis, wer=None, nur_pruefen=False):
         """Extern geaenderte Datei zurueckspielen. Nur wenn seit der Basis niemand anders gespeichert hat, sonst Konfliktliste."""
         with s.sperre(objekt):

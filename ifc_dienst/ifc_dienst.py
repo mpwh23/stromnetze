@@ -12,7 +12,7 @@ from anmeldung import DAUER, KEKS, Anmeldung, StromApi, im_heimnetz
 from ifc_objekte import OBJEKTART
 from ifc_kern import HERKUNFT, LEITUNG, SCHUTZ, TYPEN, TYPINFO, Ablage, Modell, Fehler, aus_text, vergleich
 
-STAND = '184'
+STAND = '185'
 MAX = 195 * 1024 * 1024
 CSP = {'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox"}
 
@@ -98,6 +98,9 @@ def mache_dienst(ablage, token=None, anmeldung=None):
                     return s.raus(304, b'') if s.headers.get('If-None-Match') == e else s.raus(200, ablage.ansicht(o, v), kopf={'ETag': e, 'Cache-Control': 'private, no-cache'})
                 if r == ['ifc']:
                     v = int(v or ablage.aktuell(o))
+                    if q.get('modell'):
+                        m = ablage.modell(o, v); n = next((x['name'] for x in m._modellliste() if x['guid'] == q['modell']), 'Teilmodell')
+                        return s.raus(200, m.teil_ausgeben(q['modell']).encode(), 'application/x-step', {'Content-Disposition': "attachment; filename*=UTF-8''" + quote(f"{re.sub('[^0-9A-Za-zÄÖÜäöüß _-]', '', n) or 'Teilmodell'}_v{v}.ifc")})
                     return s.raus(200, ablage.datei(o, v), 'application/x-step', {'Content-Disposition': f'attachment; filename="Hausmodell_v{v}.ifc"'})
                 if r == ['sicherung']: d, v = ablage.sicherung(o); return s.raus(200, d, 'application/zip', {'Content-Disposition': f'attachment; filename="Hausmodell_v{v}.zip"'})
                 if r == ['bericht']: return s.raus(200, ifc_analyse.bericht(ablage.modell(o, v)))
@@ -133,6 +136,9 @@ def mache_dienst(ablage, token=None, anmeldung=None):
                     a = ablage.befehle(o, d.get('basis'), l, wer, d.get('was'), nur_pruefen=pruefen, mischen=d.get('mischen') is True)
                     for i, x in falsch.items(): a['vorschau'][i].update(fehler=x, moeglich=None)
                     return s.raus(200, a)
+                if r == ['teilmodell']:
+                    if not roh: raise Fehler('Die Datei ist leer')
+                    return s.raus(201, ablage.teilmodell(o, roh, q.get('name'), q.get('guid'), [x for x in (q.get('nur') or '').split(',') if x], {k: q[k] for k in ('dx', 'dy', 'dz', 'drehung') if q.get(k)}, q.get('datei'), wer))
                 if r == ['import']:
                     if not q.get('basis', '').isdigit(): raise Fehler('Basisversion fehlt', 428, aktuell=ablage.aktuell(o))
                     return s.raus(200, ablage.importieren(o, roh, q['basis'], wer, q.get('pruefen') == '1'))

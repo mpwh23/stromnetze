@@ -16,14 +16,14 @@ export type Einbau = { guid: string; klasse: string; name: string; lage: Punkt3;
 export type Kreis = { guid: string; name: string; eigenschaften: Werte; bauteile: string[]; schutz: string | null }
 export type Geraet = { guid: string; name: string; art: string; eigenschaften: Werte }
 export type Verteilung = { guid: string; name: string; geschoss: string; geraete: Geraet[] }
-export type Koerper = { guid: string; klasse: string; name: string; geschoss: string | null; herkunft: string | null; annahme: string | null; gruppen: string[]; farbe: [number, number, number, number]; einbau: boolean; kat: Kategorie; wirt: string | null; v: number[]; f: number[] }
+export type Koerper = { guid: string; klasse: string; name: string; geschoss: string | null; herkunft: string | null; annahme: string | null; gruppen: string[]; farbe: [number, number, number, number]; farben?: [number, number, number, number, number][]; einbau: boolean; kat: Kategorie; wirt: string | null; v: number[]; f: number[] }
 // STROM184_IFC: Kategorien, Treppen, Dach, Objekte, offene Punkte, Fotos
 export type Kategorie = 'waende' | 'decken' | 'dach' | 'treppen' | 'tueren' | 'fenster' | 'tragwerk' | 'raeume' | 'gelaende' | 'verteiler' | 'auslaesse' | 'leitungen' | 'objekte' | 'punkte'
 export type Treppe = { guid: string; name: string; geschoss: string | null; stufen: { z: number; umriss: Punkt2[] }[]; eigen: boolean; mass: (Partial<Treppenmass> & { offen?: boolean }) | null }
 export type Dach = { guid: string; name: string; geschoss: string | null; x: number; y: number; laenge: number; richtung: number; neigung: number; hoehe: number; dicke: number; raeume: string }
 export type Grundteil = { guid: string; klasse: string; name: string; geschoss: string | null; von: number; bis: number; grund: Punkt2[][] }
 export type Anschluss = { name: string; gewerk: string; x: number; y: number; z: number; richtung: 'ein' | 'aus' | 'beide' }
-export type ObjektTeil = { x: number; y: number; z: number; breite: number; tiefe: number; hoehe: number; form?: 'quader' | 'zylinder' }
+export type ObjektTeil = { x: number; y: number; z: number; breite: number; tiefe: number; hoehe: number; form?: 'quader' | 'zylinder'; farbe?: string; glas?: boolean }
 export type Definition = { name: string; kategorie: string; breite: number; tiefe: number; hoehe: number; unterkante?: number; form?: 'quader' | 'zylinder'; hersteller?: string; modell?: string; notiz?: string; farbe?: string; teile?: ObjektTeil[]; anschluesse?: Anschluss[] }
 export type Objekttyp = { guid: string; anzahl: number; definition: Definition }
 export type Objekt = { guid: string; klasse: string; name: string; geschoss: string | null; kategorie: string; typ: string | null; x: number; y: number; z: number; ueber: number; breite: number; tiefe: number; hoehe: number; drehung: number; eigen: boolean; grund: Punkt2[][]; anschluesse: { guid: string; name: string; gewerk: string; richtung: string; lage: Punkt3 }[] }
@@ -32,7 +32,14 @@ export type Entzerrung = { ecken: Punkt2[]; b: number; h: number; bilder?: Punkt
 export type Foto = { id: string; datei: string; name: string; guid: string; ort: string | null; entzerrung: Entzerrung | null; notiz: string | null; datum: string | null }
 export type Bericht = { schema: string; programm: string; projekt: string; zahlen: { kategorie: Kategorie; name: string; anzahl: number }[]; schritte: string[]; hinweise: { art: 'fehler' | 'warnung' | 'info'; text: string; guids: string[] }[] }
 export type Annahme = { guid: string; name: string; klasse: string; geschoss: string | null; text: string }
-export type Sicht = { annahmen: Annahme[]; objekt: string; version: number; geschosse: Geschoss[]; raeume: Raum[]; oeffnungen: Oeffnung[]; waende: WandTeil[]; einbauten: Einbau[]; gewerke: { guid: string; kuerzel: string; name: string }[]; stromkreise: Kreis[]; verteiler: Verteilung[]; koerper: Koerper[]; name: string | null; nord: Punkt2; eigen: boolean; treppen: Treppe[]; dach: Dach[]; bauteile: Grundteil[]; objekte: Objekt[]; objekttypen: Objekttyp[]; punkte: Punkt[]; fotos: Foto[] }
+// STROM185: Teilmodelle und Netzplan
+export type Teilmodell = { guid: string; name: string; farbe: string; gesperrt: boolean; nimmt: string[]; anzahl: number; quelle: string | null }
+export type NetzOffen = { guid: string; name: string; typ: string | null; objekt: boolean; gewerk: string | null; typguid: string | null; definition: Definition | null; eigenschaften: Werte; stromkreis: string | null }
+export type NetzKante = { guid: string; name: string; art: string; gewerk: string | null; von: string; nach: string; von_an: string | null; nach_an: string | null; eigenschaften: Werte; stromkreis: string | null }
+export type NetzKlemme = { guid: string; name: string; plaetze: number; in: string | null; stromkreis: string | null }
+export type NetzStand = { offen: NetzOffen[]; klemmen: NetzKlemme[]; kanten: NetzKante[]; lagen: Record<string, Record<string, Punkt2>> }
+export type Zeigart = 'an' | 'blass' | 'aus'
+export type Sicht = { modelle: Teilmodell[]; zuteil: Record<string, string>; netz: NetzStand; annahmen: Annahme[]; objekt: string; version: number; geschosse: Geschoss[]; raeume: Raum[]; oeffnungen: Oeffnung[]; waende: WandTeil[]; einbauten: Einbau[]; gewerke: { guid: string; kuerzel: string; name: string }[]; stromkreise: Kreis[]; verteiler: Verteilung[]; koerper: Koerper[]; name: string | null; nord: Punkt2; eigen: boolean; treppen: Treppe[]; dach: Dach[]; bauteile: Grundteil[]; objekte: Objekt[]; objekttypen: Objekttyp[]; punkte: Punkt[]; fotos: Foto[] }
 export type Bauteil = { guid: string; klasse: string; name: string; beschreibung: string | null; geschoss: string | null; material: string | null; lang: string | null; gruppen: string[]; einbau: Einbau | null; masse: Record<string, number> | null; eigenschaften: Record<string, Werte> }
 export type Version = { version: number; zeit: string; wer: string; was: string; aenderungen: Record<string, number> }
 export type Aenderung = { guid: string; klasse: string; name: string; was?: string[] }
@@ -95,6 +102,7 @@ export const umwandeln = (id: string, name: string, projekt: unknown) => js<Vers
 export const bericht = (id: string) => js<Bericht>(`${O(id)}/bericht`)
 export const fotoHochladen = (id: string, datei: Blob) => js<{ datei: string }>(`${O(id)}/fotos`, { method: 'POST', body: datei })
 export const importieren = (id: string, basis: number, datei: Blob, pruefen: boolean) => js<{ version: number; gespeichert: boolean; aenderungen: Aenderungen }>(`${O(id)}/import?basis=${basis}${pruefen ? '&pruefen=1' : ''}`, { method: 'POST', body: datei })
+export const teilmodellLaden = (id: string, datei: Blob, q: Record<string, string>) => js<Version & { guid: string; zahl: Record<string, number>; ohne_form: number; schritte: string[] }>(`${O(id)}/teilmodell?${new URLSearchParams(q)}`, { method: 'POST', body: datei })
 export const planSvg = async (id: string, was: string, q: Record<string, string>) => (await ruf(`${O(id)}/plan/${was}?${new URLSearchParams(q)}`)).text()
 export const liste = (id: string, name: string) => js<Werte[]>(`${O(id)}/plan/${name}.json`)
 export const adresse = (id: string, rest: string) => `${IFC_BASIS}${O(id)}/${rest}`
@@ -108,20 +116,29 @@ export const KLASSE: Record<string, string> = {
   IfcWall: 'Wände', IfcSlab: 'Decken und Böden', IfcRoof: 'Dach', IfcDoor: 'Türen', IfcWindow: 'Fenster', IfcStair: 'Treppen', IfcBeam: 'Stürze und Träger', IfcChimney: 'Schornstein', IfcCovering: 'Bekleidungen', IfcRailing: 'Geländer',
   IfcPipeFitting: 'Rohranschlüsse', IfcAirTerminal: 'Luftauslässe', IfcSensor: 'Melder', IfcUnitaryControlElement: 'Regler', IfcCommunicationsAppliance: 'Sprechstellen', IfcElectricAppliance: 'Elektrogeräte', IfcCableCarrierSegment: 'Leerrohre', IfcDuctSegment: 'Lüftungsrohre', IfcAnnotation: 'Offene Punkte',
   IfcSpace: 'Räume', IfcBuildingElementProxy: 'Sonstiges', IfcSolarDevice: 'Solarmodule', IfcUnitaryEquipment: 'Geräte', IfcPipeSegment: 'Rohrleitungen', IfcCableSegment: 'Kabel', IfcOutlet: 'Steck- und Datendosen', IfcSwitchingDevice: 'Schalter',
-  IfcLightFixture: 'Leuchten', IfcJunctionBox: 'Abzweigdosen', IfcElectricDistributionBoard: 'Verteiler', IfcFlowMeter: 'Zähler', IfcValve: 'Absperrhähne', IfcSpaceHeater: 'Heizkörper', IfcTank: 'Speicher', IfcSanitaryTerminal: 'Sanitärobjekte', IfcProtectiveDevice: 'Schutzgeräte', IfcColumn: 'Stützen', IfcFurniture: 'Möbel',
+  IfcLightFixture: 'Leuchten', IfcJunctionBox: 'Abzweigdosen', IfcElectricDistributionBoard: 'Verteiler', IfcFlowMeter: 'Zähler', IfcValve: 'Absperrhähne', IfcSpaceHeater: 'Heizkörper', IfcTank: 'Speicher', IfcSanitaryTerminal: 'Sanitärobjekte', IfcProtectiveDevice: 'Schutzgeräte', IfcColumn: 'Stützen', IfcFurniture: 'Möbel', IfcFilter: 'Filter', IfcPump: 'Pumpen', IfcElectricMotor: 'Motoren', IfcWasteTerminal: 'Abläufe', IfcAudioVisualAppliance: 'Kameras', IfcCableFitting: 'Klemmen',
 }
 export const klasseName = (k: string) => KLASSE[k] ?? k.replace(/^Ifc/, '')
-export const TYPNAME: Record<string, string> = { kabel: 'Stromkabel', datenkabel: 'Datenkabel', rohr: 'Kaltwasserrohr', warmwasserrohr: 'Warmwasserrohr', heizungsrohr: 'Heizungsrohr', abwasserrohr: 'Abwasserrohr', leerrohr: 'Leerrohr', luftkanal: 'Lüftungsrohr' }
+export const TYPNAME: Record<string, string> = { kabel: 'Stromkabel', datenkabel: 'Datenkabel', rohr: 'Kaltwasserrohr', warmwasserrohr: 'Warmwasserrohr', heizungsrohr: 'Heizungsrohr', abwasserrohr: 'Abwasserrohr', gasrohr: 'Gasrohr', leerrohr: 'Leerrohr', luftkanal: 'Lüftungsrohr' }
 /** Uebliche Hoehen als Vorgabe im Formular; Namen und Hoehen kommen vom Dienst */
 export const HOEHE: Record<string, number> = {}
 export function typenMerken(t: Typen) { for (const x of t.typen) { TYPNAME[x.typ] = x.name; HOEHE[x.typ] = x.hoehe_vorgabe } }
 /** Gewerk -> passende Leitungsart */
-export const LEITUNGSART: Record<string, string> = { EL: 'kabel', PV: 'kabel', DA: 'datenkabel', KW: 'rohr', WW: 'warmwasserrohr', HZ: 'heizungsrohr', AW: 'abwasserrohr', LU: 'luftkanal' }
-export const GEWERK: Record<string, string> = { EL: '#c81e1e', PV: '#b45309', DA: '#6d28d9', KW: '#1d4ed8', WW: '#be185d', AW: '#57534e', HZ: '#c2410c', LU: '#0f766e' }
+export const LEITUNGSART: Record<string, string> = { EL: 'kabel', PV: 'kabel', DA: 'datenkabel', KW: 'rohr', WW: 'warmwasserrohr', HZ: 'heizungsrohr', AW: 'abwasserrohr', LU: 'luftkanal', GA: 'gasrohr' }
+export const GEWERK: Record<string, string> = { EL: '#c81e1e', PV: '#b45309', DA: '#6d28d9', KW: '#1d4ed8', WW: '#be185d', AW: '#57534e', HZ: '#c2410c', LU: '#0f766e', GA: '#a16207' }
 export const m2 = (v: number, n = 3) => { let t = Math.abs(v).toFixed(n); if (n === 3 && t.endsWith('0')) t = t.slice(0, -1); return `${v < 0 && Number(t) !== 0 ? '−' : ''}${t.replace('.', ',')}` }
 export const zahl = (t: string): number | null => { const v = Number(t.trim().replace(',', '.')); return t.trim() !== '' && Number.isFinite(v) ? v : null }
 export const SEITE: Record<Seite, string> = { N: 'Nord', NO: 'Nordost', O: 'Ost', SO: 'Südost', S: 'Süd', SW: 'Südwest', W: 'West', NW: 'Nordwest' }
 export const kennung = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
+
+/** Teilmodell eines Bauteils; ohne Eintrag gehoert es zum Haus */
+export const modellVon = (s: Sicht, g: string) => s.zuteil[g] ?? 'haus'
+/** Sicht auf einen Teil des Modells. Raeume bleiben immer, sie geben allen Bereichen die Orte. */
+export function auszug(s: Sicht, zeigt: (guid: string) => boolean): Sicht {
+  const w = (l: { guid: string }[]) => l.filter((x) => zeigt(x.guid)); const f = <T extends { guid: string }>(l: T[]) => w(l) as T[]
+  const auf = new Map(s.koerper.map((k) => [k.guid, k.wirt])); const offen = (g: string) => zeigt(g) && zeigt(auf.get(g) ?? g)
+  return { ...s, koerper: s.koerper.filter((k) => k.klasse === 'IfcSpace' || zeigt(k.guid)), einbauten: f(s.einbauten), objekte: f(s.objekte), waende: f(s.waende), oeffnungen: s.oeffnungen.filter((o) => offen(o.guid)), treppen: f(s.treppen), dach: f(s.dach), bauteile: f(s.bauteile) }
+}
 
 export type Stelle = { raum: Raum; wand: Wand; links: number; hoehe: number }
 /** Naechste Raumwand zu einem Punkt; n = Richtung in die Wand (optional) */

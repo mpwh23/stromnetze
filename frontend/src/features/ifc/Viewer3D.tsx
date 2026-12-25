@@ -2,14 +2,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import StromIcon from '../../components/StromIcon'
 import { ANSICHT, Szene, type Darstellung, type Kamera, type Messung, type Schnitt, type Treffer, type Werkzeug } from './Szene'
-import { hinweistext, ansichten as ladeAnsichten, ansichtenSpeichern, GEWERK, gemerkt, KATEGORIE, klasseName, m2, merken, SEITE, stelleFinden, type Kategorie, type Punkt, type Aenderungen, type Ansicht, type Koerper, type Punkt3, type Sicht, type Stelle } from './api'
+import { hinweistext, ansichten as ladeAnsichten, ansichtenSpeichern, GEWERK, gemerkt, KATEGORIE, klasseName, m2, merken, modellVon, SEITE, stelleFinden, type Kategorie, type Punkt, type Aenderungen, type Ansicht, type Koerper, type Punkt3, type Sicht, type Stelle } from './api'
 
 type Props = {
   sicht: Sicht; aktiv: boolean; auswahl: string[]; setAuswahl: (g: string[]) => void; vergleich: { von: number; d: Aenderungen } | null; onVergleichEnde: () => void
   onStelle: (s: Stelle) => void; onFehler: (t: string) => void; zeigGuid: { guid: string[]; nr: number } | null; rechts: React.ReactNode; rechtsAuf: () => void; onSzene: (s: Szene | null) => void; still: boolean; onPunkt: (p: { lage: Punkt3; guid?: string; kamera: Kamera }) => void; onMarke: (g: string) => void; zeigPunkt: { p: Punkt; nr: number } | null; zurWand: (c: string) => void; zumPlan: (g: string) => void
+  blass: Set<string>; luft: { guid: string; a: Punkt3; b: Punkt3; farbe: string }[]      // STROM185
 }
-type BaumArt = 'geschoss' | 'klasse' | 'raum' | 'gewerk'
-type Farbe = 'material' | 'klasse' | 'geschoss' | 'gewerk' | 'herkunft' | 'vergleich'
+type BaumArt = 'geschoss' | 'klasse' | 'raum' | 'gewerk' | 'modell'
+type Farbe = 'material' | 'klasse' | 'geschoss' | 'gewerk' | 'herkunft' | 'modell' | 'vergleich'
 type Knoten = { id: string; name: string; guids: string[]; kinder?: Knoten[]; blatt?: boolean; info?: string }
 
 const PALETTE = ['#4e79a7', '#f28e2b', '#59a14f', '#b07aa1', '#e15759', '#76b7b2', '#edc948', '#9c755f', '#ff9da7', '#6b7280', '#2f6f4f', '#8c6bb1', '#c2410c', '#0e7490', '#a16207', '#be185d']
@@ -28,6 +29,7 @@ function baum(a: Sicht, art: BaumArt): Knoten[] {
   const klassen = (vor: string, l: Koerper[]) => [...nach(l, (k) => klasseName(k.klasse))].sort((x, y) => x[0].localeCompare(y[0], 'de')).map(([n, q]) => gruppe(`${vor}/${n}`, n, q))
   const g = [...a.geschosse].reverse()
   if (art === 'klasse') return klassen('k', a.koerper)
+  if (art === 'modell') return a.modelle.map((m) => { const l = a.koerper.filter((k) => k.klasse !== 'IfcSpace' && modellVon(a, k.guid) === m.guid); return gruppe(`m/${m.guid}`, m.name, l, klassen(m.guid, l)) })
   if (art === 'gewerk') {
     const kreise = a.stromkreise.map((s) => gruppe(`kr/${s.guid}`, `Stromkreis ${s.name}`, a.koerper.filter((k) => s.bauteile.includes(k.guid))))
     return [...a.gewerke.map((w) => gruppe(`w/${w.guid}`, w.name, a.koerper.filter((k) => k.gruppen.includes(w.guid)))), ...kreise]
@@ -66,7 +68,7 @@ export default function Viewer3D(p: Props) {
 
   const legende = useMemo(() => {
     const l = new Map<string, string>(); const setze = (f: (k: Koerper) => string | null) => { for (const k of sicht.koerper) { if (k.klasse === 'IfcSpace') continue; const n = f(k); if (n && !l.has(n)) l.set(n, PALETTE[l.size % PALETTE.length]) } }
-    if (farbe === 'klasse') setze((k) => klasseName(k.klasse)); else if (farbe === 'geschoss') setze((k) => k.geschoss)
+    if (farbe === 'klasse') setze((k) => klasseName(k.klasse)); else if (farbe === 'geschoss') setze((k) => k.geschoss); else if (farbe === 'modell') sicht.modelle.forEach((m) => l.set(m.name, m.farbe))
     else if (farbe === 'gewerk') { for (const w of sicht.gewerke) if (sicht.koerper.some((k) => k.gruppen.includes(w.guid))) l.set(w.name, GEWERK[w.kuerzel] ?? '#111827') } else if (farbe === 'herkunft') { for (const k of sicht.koerper) if (k.klasse !== 'IfcSpace') l.set(herkunftVon(k), HERKUNFT[herkunftVon(k)]) } else if (farbe === 'vergleich') { l.set('neu', '#16a34a'); l.set('geändert', '#f59e0b') }
     return l
   }, [farbe, sicht])
@@ -75,6 +77,7 @@ export default function Viewer3D(p: Props) {
     if (farbe === 'vergleich') { const d = p.vergleich?.d; return d?.neu.some((x) => x.guid === k.guid) ? '#16a34a' : d?.geaendert.some((x) => x.guid === k.guid) ? '#f59e0b' : '#dfe3e8' }
     if (k.klasse === 'IfcSpace') return '#cbd5e1'
     if (farbe === 'gewerk') { const w = sicht.gewerke.find((g) => k.gruppen.includes(g.guid)); return w ? GEWERK[w.kuerzel] ?? '#111827' : '#e5e7eb' }
+    if (farbe === 'modell') return sicht.modelle.find((m) => m.guid === modellVon(sicht, k.guid))?.farbe ?? '#e5e7eb'
     return legende.get(farbe === 'klasse' ? klasseName(k.klasse) : farbe === 'geschoss' ? k.geschoss ?? '' : herkunftVon(k)) ?? '#e5e7eb'
   }, [farbe, legende, sicht, p.vergleich])
 
@@ -98,8 +101,9 @@ export default function Viewer3D(p: Props) {
     const o = new Map(sicht.geschosse.map((g, i) => [g.name, i * explosion]))
     szene.current?.setzeAnzeige({ sichtbar, versatz: (g) => (g ? o.get(g) ?? 0 : 0), darstellung: darst, farbe: farbeVon, raumnamen: namen, deckel, fang })
   }, [sichtbar, darst, farbeVon, namen, deckel, fang, explosion, sicht])
+  useEffect(() => { szene.current?.setzeBlass(p.blass) }, [p.blass, sicht]); useEffect(() => { szene.current?.setzeLuftlinien(p.luft) }, [p.luft])
   useEffect(() => { szene.current?.setzeAuswahl(auswahl); setKontext(null) }, [auswahl])
-  useEffect(() => { szene.current?.setzeMarken(nadeln ? sicht.punkte.filter((q) => q.lage && q.status !== 'erledigt').map((q) => ({ guid: q.guid, ort: q.lage!, text: q.titel, art: q.art })) : []) }, [sicht, nadeln])
+  useEffect(() => { szene.current?.setzeMarken(nadeln ? sicht.punkte.filter((q) => q.lage && q.status !== 'erledigt' && (!geschosse || !q.geschoss || geschosse.includes(q.geschoss))).map((q) => ({ guid: q.guid, ort: q.lage!, text: q.titel, art: q.art })) : []) }, [sicht, nadeln, geschosse])
   useEffect(() => { const z = p.zeigPunkt?.p; if (!z?.lage) return; setNadeln(true); setIsoliert(null); setGeschosse(null); window.setTimeout(() => { const s = szene.current; if (!s) return; const k = z.kamera as Kamera | null; if (k?.p) { setOrtho(k.ortho); s.setzeKamera(k) } else if (z.bezug) { if (s.verdeckt([z.bezug])) setDarst('transparent'); s.einpassen([z.bezug]) } else { if (s.verdeckt([], z.lage!)) setDarst('transparent'); const n = s.kamera(); s.setzeKamera({ ...n, p: [z.lage![0] + (n.p[0] - n.z[0]) * 0.4, z.lage![1] + (n.p[1] - n.z[1]) * 0.4, z.lage![2] + (n.p[2] - n.z[2]) * 0.4], z: z.lage! }) } }, 60) }, [p.zeigPunkt?.nr])
   useEffect(() => { szene.current?.schnitteSetzen(schnitte) }, [schnitte, sicht])
   useEffect(() => { szene.current?.setzeWerkzeug(werkzeug); const w = WERKZEUGE.find((q) => q.id === werkzeug); setHinweis(w?.hilfe ?? (werkzeug === 'schnittflaeche' ? 'Eine Fläche anklicken: Der Schnitt liegt parallel dazu.' : werkzeug === 'setzen' ? 'Die Stelle an der Wand anklicken, an der etwas sitzt.' : '')) }, [werkzeug])
@@ -190,7 +194,7 @@ export default function Viewer3D(p: Props) {
           <h4>Leitungen nach Gewerk</h4><div className="ifc-wahl kat-schnell">{sicht.gewerke.filter((w) => sicht.koerper.some((k) => k.gruppen.includes(w.guid))).map((w) => <button type="button" key={w.guid} onClick={() => { const g = sicht.koerper.filter((k) => k.gruppen.includes(w.guid)).map((k) => k.guid); setAuswahl(g); setAus((v) => { const n = new Set(v); g.forEach((x) => n.delete(teil.get(x)?.kat ?? '')); return n }) }}><i style={{ background: GEWERK[w.kuerzel] }} />{w.name}</button>)}{!sicht.gewerke.some((w) => sicht.koerper.some((k) => k.gruppen.includes(w.guid))) && <small>Noch keine.</small>}</div></>}
         {reiter === 'baum' && <><div className="ifc-suche"><input type="search" value={suche} placeholder="Suchen: Name, Art, Raum, Kreis …" aria-label="Bauteile suchen" onChange={(e) => setSuche(e.target.value)} /></div>
         {suche.trim() !== '' && <div className="ifc-fund"><span>{trefferzahl} Treffer</span>{trefferzahl > 0 && <><button type="button" onClick={() => setAuswahl([...new Set(gefiltert.flatMap((k) => k.guids))])}>auswählen</button><button type="button" onClick={() => isolieren(gefiltert.flatMap((k) => k.guids))}>nur diese</button></>}</div>}
-        {wahlliste(art, setArt, [['geschoss', 'Geschoss'], ['klasse', 'Art'], ['raum', 'Raum'], ['gewerk', 'Gewerk']])}
+        {wahlliste(art, setArt, [['geschoss', 'Geschoss'], ['klasse', 'Art'], ['raum', 'Raum'], ['gewerk', 'Gewerk'], ...(sicht.modelle.length > 1 ? [['modell', 'Modell'] as [BaumArt, string]] : [])])}
         <ul role="tree" aria-label="Bauteile">{gefiltert.map((k) => zeile(k, 0))}</ul>
         {gefiltert.length === 0 && <p className="ifc-leer">Nichts gefunden.</p>}</>}
         {(verborgen.size > 0 || isoliert || geschosse) && <button type="button" className="ifc-alles" onClick={allesZeigen}>Alles wieder zeigen</button>}
@@ -205,7 +209,7 @@ export default function Viewer3D(p: Props) {
         {menue && <div className="ifc-menue">
           <button type="button" className="ifc-zu" aria-label="Schließen" onClick={() => setMenue('')}><StromIcon name="close" size={16} /></button>
           {menue === 'darstellung' && <><h4>Flächen</h4>{wahlliste(darst, setDarst, [['schattiert', 'Schattiert'], ['flaechen', 'Ohne Kanten'], ['transparent', 'Durchsichtig'], ['weiss', 'Weißmodell'], ['draht', 'Drahtmodell']])}
-            <h4>Farben nach</h4>{wahlliste(farbe, setFarbe, [['material', 'Material'], ['klasse', 'Art'], ['geschoss', 'Geschoss'], ['gewerk', 'Gewerk'], ['herkunft', 'Sicherheit der Angabe'], ...(p.vergleich ? [['vergleich', `Änderungen seit V${p.vergleich.von}`] as [Farbe, string]] : [])])}
+            <h4>Farben nach</h4>{wahlliste(farbe, setFarbe, [['material', 'Material'], ['klasse', 'Art'], ['geschoss', 'Geschoss'], ['gewerk', 'Gewerk'], ['modell', 'Teilmodell'], ['herkunft', 'Sicherheit der Angabe'], ...(p.vergleich ? [['vergleich', `Änderungen seit V${p.vergleich.von}`] as [Farbe, string]] : [])])}
             {haken(raeumeAn, setRaeumeAn, 'Räume als Körper')}{haken(namen, setNamen, 'Raumnamen und Flächen')}
             <label className="ifc-regler">Geschosse auseinanderziehen<input type="range" min={0} max={4} step={0.1} value={explosion} onChange={(e) => setExplosion(Number(e.target.value))} /></label></>}
           {menue === 'schnitt' && <><h4>Schnittebene hinzufügen</h4><div className="ifc-wahl">{ACHSEN.map((a) => <button type="button" key={a.kurz} title={a.name} onClick={() => schnittDazu(a.n)}>{a.kurz}</button>)}<button type="button" className={werkzeug === 'schnittflaeche' ? 'an' : ''} onClick={() => setWerkzeug('schnittflaeche')}>an Fläche</button><button type="button" onClick={boxUm}>{auswahl.length ? 'Box um Auswahl' : 'Box um alles'}</button></div>

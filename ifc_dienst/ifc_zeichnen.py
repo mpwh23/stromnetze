@@ -17,7 +17,7 @@ from shapely.ops import unary_union
 from ifc_bau import TOL, _fehler, _k, _ring, _teile, _zahl, stock_von
 
 api = ifcopenshell.api.run
-GEWERKE = (('EL', 'Elektro', 'ELECTRICAL'), ('PV', 'Photovoltaik', 'ELECTRICAL'), ('DA', 'Daten', 'DATA'), ('KW', 'Kaltwasser', 'DOMESTICCOLDWATER'), ('WW', 'Warmwasser', 'DOMESTICHOTWATER'), ('AW', 'Abwasser', 'WASTEWATER'), ('HZ', 'Heizung', 'HEATING'), ('LU', 'Lüftung', 'VENTILATION'))
+GEWERKE = (('EL', 'Elektro', 'ELECTRICAL'), ('PV', 'Photovoltaik', 'ELECTRICAL'), ('DA', 'Daten', 'DATA'), ('KW', 'Kaltwasser', 'DOMESTICCOLDWATER'), ('WW', 'Warmwasser', 'DOMESTICHOTWATER'), ('AW', 'Abwasser', 'WASTEWATER'), ('HZ', 'Heizung', 'HEATING'), ('LU', 'Lüftung', 'VENTILATION'), ('GA', 'Gas', 'GAS'))
 KURZ = {'Kellergeschoss': 'KG', 'Untergeschoss': 'UG', 'Erdgeschoss': 'EG', 'Obergeschoss': 'OG', 'Dachgeschoss': 'DG', 'Spitzboden': 'SP'}
 FARBEN = {'IfcWall': (.86, .85, .82), 'IfcSlab': (.72, .73, .75), 'IfcStair': (.80, .70, .56), 'IfcRoof': (.62, .36, .29), 'IfcSpace': (.95, .85, .45), 'IfcDoor': (.62, .45, .30), 'IfcWindow': (.60, .78, .90)}
 
@@ -207,7 +207,7 @@ class Zeichnen:
         """Dicke und Laenge eines Wandgrundrisses in beliebiger Richtung"""
         r = list(p.minimum_rotated_rectangle.exterior.coords); k = sorted((math.dist(r[0], r[1]), math.dist(r[1], r[2]))); return k[0], k[1]
     def _stil(s, klasse, rgb=None, t=0.):
-        n = 'Strom ' + klasse if rgb is None else 'Strom ' + '%02x%02x%02x' % tuple(round(255 * x) for x in rgb); rgb = rgb or FARBEN.get(klasse, (.75, .75, .75))
+        n = 'Strom ' + klasse if rgb is None else 'Strom ' + '%02x%02x%02x' % tuple(round(255 * x) for x in rgb) + (f' {t:g}' if t else ''); rgb = rgb or FARBEN.get(klasse, (.75, .75, .75))
         y = next((q for q in s.f.by_type('IfcSurfaceStyle') if q.Name == n), None)
         if not y: f = s.f; y = f.createIfcSurfaceStyle(n, 'BOTH', [f.createIfcSurfaceStyleRendering(f.createIfcColourRgb(None, *(float(x) for x in rgb)), float(t), None, None, None, None, None, None, 'NOTDEFINED')])
         return y
