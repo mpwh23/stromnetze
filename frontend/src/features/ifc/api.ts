@@ -111,7 +111,7 @@ export const teilmodellLaden = (id: string, datei: Blob, q: Record<string, strin
 export const planSvg = async (id: string, was: string, q: Record<string, string>) => (await ruf(`${O(id)}/plan/${was}?${new URLSearchParams(q)}`)).text()
 export const liste = (id: string, name: string) => js<Werte[]>(`${O(id)}/plan/${name}.json`)
 export const adresse = (id: string, rest: string) => `${IFC_BASIS}${O(id)}/${rest}`
-export type Ansicht = { name: string; kamera: { p: number[]; z: number[]; ortho: boolean; zoom: number }; schnitte: unknown[]; verborgen: string[]; geschosse: string[] | null; darstellung: string; farbe: string; raeume: boolean; kategorien?: string[] }
+export type Ansicht = { name: string; kamera: { p: number[]; z: number[]; ortho: boolean; zoom: number; oben?: number[] }; schnitte: unknown[]; verborgen: string[]; geschosse: string[] | null; darstellung: string; farbe: string; raeume: boolean; kategorien?: string[] }
 export const ansichten = (id: string) => js<Ansicht[]>(`${O(id)}/ansichten`)
 export const ansichtenSpeichern = (id: string, a: Ansicht[]) => js<Ansicht[]>(`${O(id)}/ansichten`, senden('PUT', a))
 

@@ -3,6 +3,7 @@ import {readZeroLevel151,writeZeroLevel151,resolveZeroLevel151} from './building
 import {queueEntry150,requestExit150,registerEnterReady150,registerEnterFailed165,notifyEnterFailed165,ENTER_FADE150,EXIT_FADE158,currentFrame150} from './components/cameraTransitions150' // STROM150_CAMERA_BRIDGE
 import { type CSSProperties, ChangeEvent as ReactChangeEvent, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import StromIcon from './components/StromIcon'
+import './features/ifc/tipp' // STROM189_TIPP
 import LevelMenu173 from './components/LevelMenu173' // STROM173_LEVEL_MENU
 import { applyPreset174, derivePreset174, migrateVisibility174, modeFromPreset174, presetFromMode174, type VisibilityPreset174 } from './building/levelVisibility174'
 import { floatRef173 } from './components/floatDrag173' // STROM173_FLOAT_DRAG
@@ -71,6 +72,15 @@ const IfcBereich182 = lazy(() => import('./features/ifc/IfcBereich'))
 const IFC_ANSICHT182: Record<ViewMode, IfcAnsicht> = { floorplan: 'grundriss', wall: 'wand', board: 'verteiler', threeD: '3d', model: 'daten', objects: 'objekte', network: 'netz' }
 const IFC_MODUS182: Record<IfcAnsicht, ViewMode> = { grundriss: 'floorplan', wand: 'wall', verteiler: 'board', '3d': 'threeD', daten: 'model', objekte: 'objects', netz: 'network' }
 
+const viewTipps189: Partial<Record<ViewMode, string>> = {
+  floorplan: 'Blueprint: Geschosse zeichnen und ändern',
+  wall: 'Wanddetail: eine Wand von vorn, mit Auslässen und Leitungen',
+  objects: 'Objekte: Geräte, Möbel und Einbauten platzieren',
+  network: 'Netzplan: Verteiler, Stromkreise und Verbraucher als Schema',
+  board: 'Leitungen: Wege von Strom, Wasser und Heizung im Grundriss',
+  threeD: '3D Haus: ansehen, messen, schneiden, begehen',
+  model: 'IFC-Modell: Datei, Versionen, Pläne und Listen',
+}
 const viewModes: { id: ViewMode; label: string }[] = [
   { id: 'floorplan', label: 'Blueprint' },
   { id: 'wall', label: 'Wanddetail' },
@@ -1001,7 +1011,7 @@ export function App() {
               className={mode.id === viewMode ? 'active' : ''}
               onClick={() => handleViewModeClick(mode.id)}
               disabled={!canUseViewMode(mode.id)}
-              title={mode.id === 'wall' && !hasWallDetailAccess ? 'Wanddetail wird aktiv, sobald im Blueprint mindestens ein Raum existiert.' : mode.label}
+              title={mode.id === 'wall' && !hasWallDetailAccess ? 'Wanddetail wird aktiv, sobald im Blueprint mindestens ein Raum existiert.' : viewTipps189[mode.id] ?? mode.label}
               aria-label={mode.label}
             >
               <span className="nav-icon" aria-hidden="true">{viewModeIcon(mode.id)}</span>

@@ -8,7 +8,11 @@ export type Schnitt = { id: number; n: Punkt3; pos: number; aktiv: boolean; grup
 export type Werkzeug = 'auswahl' | 'abstand' | 'laser' | 'winkel' | 'flaeche' | 'schnittflaeche' | 'setzen'
 export type Messung = { id: number; art: string; punkte: Punkt3[]; text: string; linie: Punkt3[]; ort: Punkt3 }
 export type Treffer = { guid: string; punkt: Punkt3; normale: Punkt3 }
-export type Kamera = { p: number[]; z: number[]; ortho: boolean; zoom: number }
+export type Kamera = { p: number[]; z: number[]; ortho: boolean; zoom: number; oben?: number[] }
+export type Drehung = 'links' | 'rechts' | 'hoch' | 'runter' | 'rollLinks' | 'rollRechts'
+const HOCH = new THREE.Vector3(0, 0, 1)
+/** naechste Hauptachse */
+const achse = (v: THREE.Vector3) => { const a = [Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)]; const i = a.indexOf(Math.max(...a)); return new THREE.Vector3().setComponent(i, Math.sign(v.getComponent(i)) || 1) }
 export type Rueckruf = {
   auswahl: (guid: string | null, mehr: boolean) => void
   doppel: (guid: string) => void
@@ -49,7 +53,8 @@ export class Szene {
   private etiketten: { el: HTMLDivElement; ort: THREE.Vector3; art: 'raum' | 'mass' | 'punkt'; guid?: string }[] = []
   private bild = 0
   private ende = false
-  private flug: { t0: number; dauer: number; von: THREE.Vector3; bis: THREE.Vector3; zv: THREE.Vector3; zb: THREE.Vector3; zoomV: number; zoomB: number } | null = null
+  private flug: { t0: number; dauer: number; von: THREE.Vector3; bis: THREE.Vector3; zv: THREE.Vector3; zb: THREE.Vector3; zoomV: number; zoomB: number; q?: { von: THREE.Quaternion; bis: THREE.Quaternion; oben: THREE.Vector3 } } | null = null
+  private parallel = false      // gewuenschte Projektion; Kamerafahrt und Begehen brauchen zwischendurch die perspektivische Kamera
   private wahl = new Set<string>()
   private unter: string | null = null
   private sichtbar: (k: Koerper) => boolean = () => true
@@ -177,12 +182,13 @@ export class Szene {
     this.bild = 0; if (this.ende) return
     if (this.fahrt) this.fahren(t)
     if (this.flug) {
-      const f = this.flug; const q = Math.min((t - f.t0) / f.dauer, 1); const e = q < 0.5 ? 2 * q * q : 1 - (-2 * q + 2) ** 2 / 2
+      const f = this.flug; const q = Math.min(Math.max((t - f.t0) / f.dauer, 0), 1); const e = q < 0.5 ? 2 * q * q : 1 - (-2 * q + 2) ** 2 / 2
       // Abstand und Richtung getrennt, damit der Flug nicht durch das Haus geht
       const z = f.zv.clone().lerp(f.zb, e); const a = f.von.clone().sub(f.zv); const b = f.bis.clone().sub(f.zb); const L = THREE.MathUtils.lerp(a.length(), b.length(), e); const r = a.normalize().lerp(b.normalize(), e); if (r.lengthSq() < 1e-4) r.set(0.01, 0.01, 1)
+      if (f.q) { this.kam.quaternion.slerpQuaternions(f.q.von, f.q.bis, e); r.set(0, 0, 1).applyQuaternion(this.kam.quaternion) }
       this.kam.position.copy(z).addScaledVector(r.normalize(), L); this.o.target.copy(z); if (this.kam === this.orth) { this.orth.zoom = THREE.MathUtils.lerp(f.zoomV, f.zoomB, e); this.orth.updateProjectionMatrix() }
-      if (q >= 1) { this.flug = null; this.kam.position.copy(f.bis); this.o.target.copy(f.zb) } else this.neu()
-      this.o.update()
+      if (q >= 1) { this.flug = null; if (f.q) this.setzeOben(f.q.oben); this.kam.position.copy(f.bis); this.o.target.copy(f.zb) } else this.neu()
+      if (!f.q || q >= 1) this.o.update()
     }
     if (this.geht) this.schritt(t)
     this.stirn.position.copy(this.kam.position); this.stirn.target.position.copy(this.o.target); if (this.geht) this.stirn.target.position.copy(this.kam.position).add(this.kam.getWorldDirection(new THREE.Vector3())); this.stirn.target.updateMatrixWorld()
@@ -200,9 +206,9 @@ export class Szene {
   /** Frontal auf eine Wand; n zeigt in die Wand */
   poseWand(p: Punkt3, n: [number, number], hoehe: number, tiefe: number): Pose { const z = new THREE.Vector3(-n[0], -n[1], 0); const o = new THREE.Vector3(0, 0, 1); return { m: V(p), q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(o.clone().cross(z), o, z)), h: hoehe, fov: 3, vor: tiefe, rand: 0 } }
   /** Gemerkte oder schraege Gesamtansicht */
-  poseHaus(k: Kamera | null): Pose {
-    if (k) { const m = V(k.z); const p = V(k.p); const d = p.distanceTo(m); return { m, q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(p, m, new THREE.Vector3(0, 0, 1))), h: k.ortho ? (this.orth.top - this.orth.bottom) / k.zoom : 2 * d * Math.tan(25 * Math.PI / 180), fov: 50, vor: 60, rand: 1 } }
-    const b = this.box; const m = b.getCenter(new THREE.Vector3()); const r = this.richtung('iso').normalize(); const d = this.abstand50(b); return { m, q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(m.clone().add(r), m, new THREE.Vector3(0, 0, 1))), h: 2 * d * Math.tan(25 * Math.PI / 180), fov: 50, vor: 60, rand: 1 }
+  poseHaus(k: Kamera | null, fov = (k ? k.ortho : this.parallel) ? 3 : 50): Pose {
+    if (k) { const m = V(k.z); const p = V(k.p); const d = p.distanceTo(m); return { m, q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(p, m, k.oben ? V(k.oben) : HOCH)), h: k.ortho ? (this.orth.top - this.orth.bottom) / k.zoom : 2 * d * Math.tan(25 * Math.PI / 180), fov, vor: 60, rand: 1 } }
+    const b = this.box; const m = b.getCenter(new THREE.Vector3()); const r = this.richtung('iso').normalize(); const d = this.abstand50(b); return { m, q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(m.clone().add(r), m, new THREE.Vector3(0, 0, 1))), h: 2 * d * Math.tan(25 * Math.PI / 180), fov, vor: 60, rand: 1 }
   }
   private abstand50(b: THREE.Box3) { const r = Math.max(b.getSize(new THREE.Vector3()).length() / 2, 0.6); return r / Math.sin(Math.min(25 * Math.PI / 180, Math.atan(Math.tan(25 * Math.PI / 180) * this.persp.aspect * this.breitenanteil()))) }
   setzePose(p: Pose) {
@@ -222,17 +228,22 @@ export class Szene {
   /** Sprung ans Ende, auch bei Klick waehrend des Flugs */
   fahrtEnde() { const f = this.fahrt; if (!f) return; this.fahrt = null; this.wuchs = f.wuchs[1]; this.blende = f.blende[1]; this.setzePose(f.bis); this.zeichnen(false); f.fertig(); this.neu() }
   /** Freie Bedienung wieder einschalten */
-  frei(k?: Kamera | null) { this.randAnteil = 1; this.schub(); this.wuchs = 1; this.blende = 1; this.nurGeschoss = null; this.persp.near = 0.05; this.persp.far = 400; if (k) { this.o.target.copy(V(k.z)); this.persp.position.copy(V(k.p)) } else if (this.persp.fov < 45 || !this.gesehen) { const p = this.poseHaus(null); this.setzePose(p) } this.persp.fov = 50; this.persp.near = 0.05; this.persp.far = 400; this.persp.updateProjectionMatrix(); this.gesehen = true; this.o.enabled = true; this.o.object = this.kam; this.o.update(); this.zeichnen(); }
+  frei(k?: Kamera | null) { this.flug = null; if (this.kam !== this.persp) { this.kam = this.persp; this.o.object = this.persp } this.randAnteil = 1; this.schub(); this.wuchs = 1; this.blende = 1; this.nurGeschoss = null; this.persp.near = 0.05; this.persp.far = 400; if (k) { this.o.target.copy(V(k.z)); this.persp.position.copy(V(k.p)) } else if (this.persp.fov < 45 || !this.gesehen) { const p = this.poseHaus(null, 50); this.setzePose(p) } this.setzeOben(k?.oben ? V(k.oben) : HOCH); this.persp.fov = 50; this.persp.near = 0.05; this.persp.far = 400; this.persp.updateProjectionMatrix(); this.gesehen = true; this.o.enabled = true; this.o.object = this.kam; this.o.update(); if (this.parallel) { this.projektion(true); if (k?.ortho) { this.orth.position.copy(V(k.p)); this.orth.zoom = k.zoom; this.orth.updateProjectionMatrix(); this.o.update() } } this.zeichnen(); }
   bereit() { return this.teile.size > 0 }
   rect() { return this.r.domElement.getBoundingClientRect() }
 
   // ---- Kamera
   /** Blickrichtung einer Standardansicht; Sueden ist die Seite gegenueber der Nordrichtung */
   private richtung(name: string): THREE.Vector3 { const s: [number, number] = [-this.nord[0], -this.nord[1]]; const q: [number, number] = [-s[1], s[0]]; if (name === 'iso') return new THREE.Vector3(s[0] + 0.8 * q[0], s[1] + 0.8 * q[1], 0.75); if (name === 'iso2') return new THREE.Vector3(-s[0] - 0.8 * q[0], -s[1] - 0.8 * q[1], 0.75); return V(ANSICHT[name] ?? ANSICHT.iso) }
-  private flieg(p: THREE.Vector3, z: THREE.Vector3, zoom = this.orth.zoom) {
-    this.gesehen = true
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { this.kam.position.copy(p); this.o.target.copy(z); this.orth.zoom = zoom; this.orth.updateProjectionMatrix(); this.o.update(); this.neu(); return }
-    this.flug = { t0: performance.now(), dauer: 420, von: this.kam.position.clone(), bis: p, zv: this.o.target.clone(), zb: z, zoomV: this.orth.zoom, zoomB: zoom }; this.neu()
+  /** Oben-Richtung der Kamera. Nur eine gerollte Seitenansicht weicht von der Senkrechten ab; OrbitControls merkt sich die Richtung beim Anlegen. */
+  private setzeOben(v: THREE.Vector3) {
+    if (v.distanceToSquared(this.persp.up) < 1e-10) return
+    this.persp.up.copy(v); this.orth.up.copy(v); const o = this.o as unknown as { _quat: THREE.Quaternion; _quatInverse: THREE.Quaternion }; o._quat.setFromUnitVectors(v, new THREE.Vector3(0, 1, 0)); o._quatInverse.copy(o._quat).invert()
+  }
+  private flieg(p: THREE.Vector3, z: THREE.Vector3, zoom = this.orth.zoom, oben = HOCH, drehend = false) {
+    this.gesehen = true; const gekippt = drehend || oben.distanceToSquared(HOCH) > 1e-10 || this.persp.up.distanceToSquared(HOCH) > 1e-10
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { this.flug = null; this.setzeOben(oben); this.kam.position.copy(p); this.o.target.copy(z); this.orth.zoom = zoom; this.orth.updateProjectionMatrix(); this.o.update(); this.neu(); return }
+    this.flug = { t0: performance.now(), dauer: 420, von: this.kam.position.clone(), bis: p, zv: this.o.target.clone(), zb: z, zoomV: this.orth.zoom, zoomB: zoom, ...(gekippt ? { q: { von: this.kam.quaternion.clone(), bis: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(p, z, oben)), oben: oben.clone() } } : {}) }; this.neu()
   }
   private abstand(b: THREE.Box3) { const r = Math.max(b.getSize(new THREE.Vector3()).length() / 2, 0.6); return r / Math.sin(Math.min(this.persp.fov * Math.PI / 360, Math.atan(Math.tan(this.persp.fov * Math.PI / 360) * this.persp.aspect * this.breitenanteil()))) }
   private zoomFuer(b: THREE.Box3, richtung?: THREE.Vector3) {
@@ -240,10 +251,46 @@ export class Szene {
     if (richtung) { const r = richtung.clone().normalize(); if (Math.abs(r.z) > 0.99) { w = g.x; h = g.y } else if (Math.abs(r.z) < 0.01) { h = g.z; w = Math.abs(r.y) > 0.9 ? g.x : Math.abs(r.x) > 0.9 ? g.y : w } }
     const H = this.orth.top - this.orth.bottom; const B = (this.orth.right - this.orth.left) * this.breitenanteil(); return Math.min(H / Math.max(h, 0.5), B / Math.max(w, 0.5)) * 0.9
   }
-  ansicht(name: string) {
-    this.gehenEnde(); const b = this.grenzen(); const z = b.getCenter(new THREE.Vector3()); const r = this.richtung(name).normalize()
+  ansicht(name: string) { this.zeigeAus(this.richtung(name)) }
+  /** Blick auf eine Kante (45 Grad) oder Ecke des Wuerfels */
+  ansichtAus(d: Punkt3) { this.zeigeAus(V(d)) }
+  private zeigeAus(richtung: THREE.Vector3) {
+    this.gehenEnde(); const b = this.grenzen(); const z = b.getCenter(new THREE.Vector3()); const r = richtung.normalize()
     // von oben: Sueden (Garten) oben im Bild wie in den Plaenen
     const q = r.clone(); if (Math.abs(q.z) > 0.99) q.y -= 1e-4 * Math.sign(q.z); this.flieg(z.clone().addScaledVector(q.normalize(), this.abstand(b)), z, this.zoomFuer(b, r))
+  }
+  /** Blickt die Kamera genau entlang einer Hauptachse? */
+  gerade() { const d = new THREE.Vector3(0, 0, 1).applyQuaternion(this.kam.quaternion); return Math.max(Math.abs(d.x), Math.abs(d.y), Math.abs(d.z)) > 0.99999 }
+  /** Laufenden Flug sofort beenden, damit schnelle Klicks sich addieren */
+  private flugEnde() { const f = this.flug; if (!f) return; this.flug = null; if (f.q) this.setzeOben(f.q.oben); this.kam.position.copy(f.bis); this.o.target.copy(f.zb); this.orth.zoom = f.zoomB; this.orth.updateProjectionMatrix(); this.o.update() }
+  /** Pfeile am Wuerfel: 90 Grad um die senkrechte, die waagerechte oder die Blickachse. Ziel und Abstand bleiben. */
+  drehen(w: Drehung) {
+    this.gehenEnde(); this.flugEnde(); const z = this.o.target.clone(); const L = this.kam.position.distanceTo(z); const q = this.kam.quaternion
+    let d = new THREE.Vector3(0, 0, 1).applyQuaternion(q); let o = new THREE.Vector3(0, 1, 0).applyQuaternion(q); const rollt = w === 'rollLinks' || w === 'rollRechts'
+    if (this.gerade()) {
+      const a = achse(d); o.addScaledVector(a, -o.dot(a)); const u = achse(o); const r = u.clone().cross(a)
+      if (rollt) { d = a; o = w === 'rollRechts' ? r.negate() : r }
+      else if (w === 'links' || w === 'rechts') { d = w === 'rechts' ? r : r.negate(); o = u }
+      else { d = w === 'hoch' ? u : u.clone().negate(); o = w === 'hoch' ? a.clone().negate() : a }
+    } else if (rollt) return
+    else if (this.persp.up.distanceToSquared(HOCH) > 1e-10) { const x = new THREE.Vector3(1, 0, 0).applyQuaternion(q); const m = new THREE.Quaternion().setFromAxisAngle(w === 'links' || w === 'rechts' ? o : x, (w === 'rechts' || w === 'runter' ? 1 : -1) * Math.PI / 2); d.applyQuaternion(m) }
+    else if (w === 'links' || w === 'rechts') d.applyAxisAngle(HOCH, (w === 'rechts' ? 1 : -1) * Math.PI / 2)
+    else {
+      // aus der Schraege zur naechsten Stufe: von unten, waagerecht, von oben
+      const n = Math.asin(THREE.MathUtils.clamp(d.z, -1, 1)) * 180 / Math.PI; const h = new THREE.Vector3(d.x, d.y, 0).normalize(); const s = w === 'hoch' ? (n > -1 ? 1 : 0) : n < 1 ? -1 : 0
+      if (s) { d = new THREE.Vector3(0, 0, s); o = achse(h).multiplyScalar(-s) } else d = h
+    }
+    d.normalize(); let kipp = HOCH
+    if (Math.abs(d.z) > 0.9999) d.addScaledVector(o, -1e-4 * Math.sign(d.z)).normalize()      // senkrecht: die Oben-Richtung steckt in einer winzigen Neigung
+    else if (rollt && Math.abs(o.z) < 0.5) kipp = o
+    else if (rollt && o.z < 0) kipp = new THREE.Vector3(0, 0, -1)
+    this.flieg(z.clone().addScaledVector(d, L), z, this.orth.zoom, kipp, true)
+  }
+  /** Ziehen am Wuerfel, Bildpunkte */
+  schwenken(dx: number, dy: number) {
+    this.gehenEnde(); this.flugEnde(); const u = this.kam.up; const d = this.kam.position.clone().sub(this.o.target); const f = 0.013; d.applyAxisAngle(u, -dx * f)
+    const w = d.angleTo(u); const n = THREE.MathUtils.clamp(w - dy * f, 1e-4, Math.PI - 1e-4); const x = u.clone().cross(d); if (x.lengthSq() > 1e-12) d.applyAxisAngle(x.normalize(), n - w)
+    this.kam.position.copy(this.o.target).add(d); this.o.update(); this.neu()
   }
   einpassen(guids?: string[]) {
     this.gehenEnde(); const b = this.grenzen(guids?.length ? guids : undefined); const z = b.getCenter(new THREE.Vector3()); const r = this.kam.position.clone().sub(this.o.target).normalize()
@@ -256,7 +303,8 @@ export class Szene {
     for (const h of c.intersectObjects(o, false)) { if (this.ebenen.some((p) => p.distanceToPoint(h.point) < -1e-4)) continue; if (guids.includes(h.object.userData.guid as string)) return false; if (h.distance < d - 0.12) return true }
     return false
   }
-  orthogonal(an: boolean) {
+  orthogonal(an: boolean) { this.parallel = an; if (this.geht) this.gehenEnde(); else if (!this.fahrt && this.o.enabled) { this.flugEnde(); this.projektion(an) } }
+  private projektion(an: boolean) {
     const neu = an ? this.orth : this.persp; if (neu === this.kam) return
     const d = this.kam.position.distanceTo(this.o.target)
     if (an) { this.orth.zoom = (this.orth.top - this.orth.bottom) / (2 * d * Math.tan(this.persp.fov * Math.PI / 360)); this.orth.position.copy(this.kam.position) }
@@ -265,12 +313,13 @@ export class Szene {
   }
   /** Schnittnormale so drehen, dass die Schnittflaeche zum Betrachter zeigt */
   zuMir(n: Punkt3): Punkt3 { return V(n).dot(this.kam.position.clone().sub(this.o.target)) >= 0 ? n : n.map((x) => -x + 0) as Punkt3 }
-  kamera(): Kamera { return { p: this.kam.position.toArray(), z: this.o.target.toArray(), ortho: this.kam === this.orth, zoom: this.orth.zoom } }
-  setzeKamera(k: Kamera) { this.gehenEnde(); this.orthogonal(k.ortho); this.flieg(V(k.p), V(k.z), k.zoom) }
+  kamera(): Kamera { return { p: this.kam.position.toArray(), z: this.o.target.toArray(), ortho: this.kam === this.orth, zoom: this.orth.zoom, ...(this.kam.up.distanceToSquared(HOCH) > 1e-10 ? { oben: this.kam.up.toArray() } : {}) } }
+  setzeKamera(k: Kamera) { this.gehenEnde(); this.orthogonal(k.ortho); this.flieg(V(k.p), V(k.z), k.zoom, k.oben ? V(k.oben) : HOCH) }
 
   // ---- Begehen
   gehen(raum?: Raum) {
-    this.orthogonal(false); this.flug = null; const r = raum ?? this.raeume[0]; if (!r) return
+    const r = raum ?? this.raeume[0]; if (!r) return
+    this.flug = null; this.setzeOben(HOCH); this.projektion(false)
     let x = 0; let y = 0; for (const p of r.umriss) { x += p[0] / r.umriss.length; y += p[1] / r.umriss.length }
     this.persp.position.set(x, y, r.z0 + 1.6); this.persp.fov = 70; this.persp.updateProjectionMatrix(); this.o.enabled = false
     const w = [...r.waende].sort((a, b) => b.laenge - a.laenge)[0]; const yaw = w ? Math.atan2((w.links[1] + w.rechts[1]) / 2 - y, (w.links[0] + w.rechts[0]) / 2 - x) : 0
@@ -278,7 +327,10 @@ export class Szene {
   }
   gehenEnde() {
     if (!this.geht) return
-    this.geht = null; this.persp.fov = 50; this.persp.updateProjectionMatrix(); const d = this.persp.getWorldDirection(new THREE.Vector3()); this.o.target.copy(this.persp.position).addScaledVector(d, 2.5); this.o.enabled = true; this.o.update(); this.cb.gehen(false); this.cb.hinweis(''); this.neu()
+    this.geht = null; this.persp.fov = 50; this.persp.updateProjectionMatrix(); const d = this.persp.getWorldDirection(new THREE.Vector3()); this.o.target.copy(this.persp.position).addScaledVector(d, 2.5); this.o.enabled = true; this.o.update()
+    // Parallel gibt es keinen Standpunkt im Raum: das ganze Haus aus der letzten Blickrichtung zeigen
+    if (this.parallel) { const b = this.grenzen(); const z = b.getCenter(new THREE.Vector3()); this.persp.position.copy(z).addScaledVector(new THREE.Vector3(-d.x, -d.y, 0).normalize().setZ(0.7).normalize(), this.abstand(b)); this.o.target.copy(z); this.o.update(); this.projektion(true) }
+    this.cb.gehen(false); this.cb.hinweis(''); this.neu()
   }
   gehTaste(t: string, an: boolean) { if (!this.geht) return; if (an) this.geht.tasten.add(t); else this.geht.tasten.delete(t); this.geht.t = 0; this.neu() }
   etage(schritt: number) {

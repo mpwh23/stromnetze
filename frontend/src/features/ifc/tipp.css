@@ -1,0 +1,2 @@
+.strom-tipp { position: fixed; z-index: 2147483000; left: 0; top: 0; max-width: min(300px, calc(100vw - 12px)); width: max-content; padding: .34rem .58rem; border-radius: 7px; background: #0f172a; color: #fff; font-size: .78rem; font-weight: 600; line-height: 1.35; box-shadow: 0 6px 18px rgba(15,23,42,.28); pointer-events: none; opacity: 0; visibility: hidden; white-space: pre-line; } .strom-tipp.da { opacity: 1; visibility: visible; transition: opacity .12s; }
+@media print { .strom-tipp { display: none; } }
